@@ -4,3 +4,7 @@ compatibility_date = "2026-12-01"
 
 [vars]
 APP_URL = "https://01adityarathore-art.github.io/tg-app/"
+
+[[kv_namespaces]]
+binding = "CHATS"
+id = "c88099641f1d4818b5716101b09a4bc0"
