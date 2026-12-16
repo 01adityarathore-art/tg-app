@@ -460,5 +460,14 @@ render();
 (async()=>{try{const c=window.claude;if(c&&c.use){artifact=await c.use('artifact');downloads=await c.use('downloads')}}catch(e){}status()})();
 }
 </script>
+<div id="botAdded" style="display:none;position:fixed;right:16px;bottom:16px;z-index:9999;max-width:340px;max-height:50vh;overflow:auto;background:#fff;color:#111;border:1px solid #ddd;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.15);padding:12px 14px;font:14px/1.4 Inter,system-ui,sans-serif"></div>
+<script>
+(async()=>{try{
+ const r=await fetch("https://tg-app-bot.adityarathore-bots.workers.dev/schemes.json");const list=(await r.json()).slice().reverse();
+ if(!list.length)return;const box=document.getElementById("botAdded");const e=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+ box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b>🆕 New schemes from Telegram ('+list.length+')</b><span style="cursor:pointer;color:#888" onclick="this.parentNode.parentNode.style.display=\'none\'">✕</span></div>'+
+  list.map(s=>'<div style="padding:6px 0;border-top:1px solid #eee"><a href="'+e(s.link)+'" target="_blank" rel="noopener" style="color:#2563eb;font-weight:600;text-decoration:none">'+e(s.name)+'</a><div style="color:#666;font-size:12px">'+e(s.state)+' · Airtel: '+e(s.circle)+' · added '+e(s.date)+'</div></div>').join("");
+ box.style.display="block";}catch(e){}})();
+</script>
 </body>
 </html>
