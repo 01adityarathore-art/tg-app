@@ -11,6 +11,10 @@ const FEEDS = [
   ...["नई योजना शुरू महिलाओं", "योजना लॉन्च किसानों खाते में", "नई पेंशन योजना शुरू", "योजना आवेदन शुरू हर महीने"]
     .map((q) => `https://news.google.com/rss/search?q=${encodeURIComponent(q + " when:2d")}&hl=hi&gl=IN&ceid=IN:hi`),
   "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3",
+  // Bing News: backup when Google News blocks Cloudflare
+  ...["launches yojana women monthly", "new scheme farmers cash transfer", "DBT scheme launched", "new pension scheme launched",
+      "scholarship scheme launched DBT", "नई योजना शुरू", "योजना लॉन्च खाते में"]
+    .map((q) => `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&qft=interval%3d%227%22&setlang=en-in&cc=IN`),
 ];
 
 const GENERIC = new Set("mukhyamantri mukh mantri chief minister yojana yojna scheme schemes nidhi samman pension pensions social security welfare formerly state central bharosa assistance kisan krishak mahila women annual monthly".split(" "));
@@ -69,7 +73,8 @@ export default {
       if (url.pathname === "/health") {
         const me = await (await tg(env, "getMe", {})).json();
         const wh = await (await tg(env, "getWebhookInfo", {})).json();
-        return new Response(JSON.stringify({ token_ok: me.ok, bot: me.result?.username, pending: wh.result?.pending_update_count, last_error: wh.result?.last_error_message, webhook: wh.result?.url }), { headers: CORS });
+        const feeds = await Promise.all(FEEDS.map(async (u) => { try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0" } }); const t = await r.text(); return [r.status, (t.match(/<item>/g) || []).length]; } catch (e) { return [String(e.message)]; } }));
+        return new Response(JSON.stringify({ feeds, token_ok: me.ok, bot: me.result?.username, pending: wh.result?.pending_update_count, last_error: wh.result?.last_error_message, webhook: wh.result?.url }), { headers: CORS });
       }
       const r = await tg(env, "setWebhook", { url: `${url.origin}/webhook`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query"] });
       await tg(env, "setChatMenuButton", { menu_button: { type: "web_app", text: "Open app", web_app: { url: env.APP_URL } } });
@@ -154,9 +159,10 @@ async function checkNews(env, onlyChat) {
     if (r.status !== "fulfilled") continue;
     for (const m of r.value.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
       const raw = unxml((m[1].match(/<title>([\s\S]*?)<\/title>/) || [])[1] || "");
-      const link = unxml((m[1].match(/<link>([\s\S]*?)<\/link>/) || [])[1] || "");
+      let link = unxml((m[1].match(/<link>([\s\S]*?)<\/link>/) || [])[1] || "");
+      if (link.includes("bing.com/news/apiclick")) { try { link = new URL(link).searchParams.get("url") || link; } catch {} }
       if (!raw || !link) continue;
-      const src = unxml((m[1].match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1] || "") || (link.includes("pib.gov.in") ? "PIB" : new URL(link).hostname.replace(/^www\./, ""));
+      const src = unxml((m[1].match(/<(?:source|News:Source)[^>]*>([\s\S]*?)<\/(?:source|News:Source)>/) || [])[1] || "") || (link.includes("pib.gov.in") ? "PIB" : new URL(link).hostname.replace(/^www\./, ""));
       const title = raw.replace(/ - [^-]+$/, "");
       const key = title.toLowerCase().replace(/[^a-z0-9ऀ-ॿ]/g, "").slice(0, 80);
       if (seen.has(key)) continue;
