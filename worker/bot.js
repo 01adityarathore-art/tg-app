@@ -93,10 +93,13 @@ export default {
   },
 };
 
-function tg(env, method, body) {
-  return fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+async function tg(env, method, body) {
+  const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
+  const j = await r.clone().json().catch(() => ({}));
+  console.log(`tg ${method} ${j.ok ? "ok" : "FAILED " + (j.description || r.status)}`);
+  return r;
 }
 
 async function onMessage(msg, env) {
