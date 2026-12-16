@@ -3,7 +3,10 @@ main = "bot.js"
 compatibility_date = "2026-12-01"
 
 [vars]
-APP_URL = "https://01adityarathore-art.github.io/tg-app/"
+APP_URL = "https://01adityarathore-art.github.io/tg-app/dbt/"
+
+[triggers]
+crons = ["30 3 * * *"]  # 9:00 AM IST daily
 
 [[kv_namespaces]]
 binding = "CHATS"
