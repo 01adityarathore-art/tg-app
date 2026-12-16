@@ -1,2 +1,1 @@
-{ "name": "tg-app-bot", "private": true, "type": "module",
-  "dependencies": { "@anthropic-ai/sdk": "latest" } }
+{"name":"tg-app-bot","private":true,"type":"module"}
