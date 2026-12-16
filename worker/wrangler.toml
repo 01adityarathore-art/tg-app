@@ -1,0 +1,6 @@
+name = "tg-app-bot"
+main = "bot.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+APP_URL = "https://01adityarathore-art.github.io/tg-app/"
