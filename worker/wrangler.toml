@@ -12,3 +12,6 @@ crons = ["30 2,3,4 * * *"]  # 8:00, 9:00, 10:00 AM IST daily
 [[kv_namespaces]]
 binding = "CHATS"
 id = "c88099641f1d4818b5716101b09a4bc0"
+
+[ai]
+binding = "AI"

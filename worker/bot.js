@@ -775,11 +775,12 @@ async function onMessage(msg, env) {
   }
 
   if (act.type === "check") {
-    await send("🔎 Checking Bing News (EN + HI) &amp; PIB for new DBT schemes…");
+    await send("🔎 Checking Bing News (EN + HI) &amp; PIB — AI is reading the headlines, about 20 seconds…");
     const settings = await getSettings(env, chat_id);
     const { sent, muted, batch } = await checkNews(env, {
       onlyChat: chat_id,
       settingsByChat: { [chat_id]: settings },
+      quick: true,
     });
     if (sent === 0) {
       const note = muted ? ` (${muted} unclear-state item${muted > 1 ? "s" : ""} muted per ⚙️ Settings.)` : "";
@@ -906,6 +907,87 @@ async function onMessage(msg, env) {
   return send(helpText(), { reply_markup: mainKeyboard(env.APP_URL) });
 }
 
+// ---------------------------------------------------------------------------
+// Free AI screening via Cloudflare Workers AI (account is on the FREE plan:
+// it cannot be billed; over the 10k neurons/day allowance, calls just fail).
+// Extra safety: our own daily cap well under the free allowance.
+// ---------------------------------------------------------------------------
+const AI_MODELS = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-120b"];
+const AI_DAILY_CALL_CAP = 16; // ~240 neurons/call => ~3,900 of the 10,000 free neurons/day
+const AI_CHUNK = 60;
+
+function aiSystemPrompt() {
+  const known = KNOWN.map((n) => String(n).replace(/\s*\([A-Z]{1,3}-[A-Z0-9-]+\)$/, ""));
+  return `You screen Indian news headlines for an analyst tracking government DIRECT BENEFIT TRANSFER (DBT) cash schemes (money paid into people's bank accounts: women, farmers, pensions, students, scholarships).
+For EVERY headline give a verdict:
+- "NEW": a government scheme or cash benefit that is NOT on the KNOWN list and is being launched, approved, announced, planned, or opening applications.
+- "KNOWN": about a scheme on the KNOWN list (any spelling, Hindi or English, nickname, instalment, registration guide, politics about it).
+- "NO": anything else (bank products, accident compensation, loans, infrastructure, investment, politics, ceremonies, foreign news).
+KNOWN list: ${known.join("; ")}
+Output ONLY JSON: {"v":[{"i":0,"verdict":"NO"}, ...]} with one entry per headline. For NEW also add "name" (English), "state" (Indian state or "Central"), "amount" (e.g. "₹4,000/year" or "").`;
+}
+
+async function aiBudget(env, calls) {
+  const key = `ai:calls:${istNowInfo().date}`;
+  const used = parseInt((await env.CHATS.get(key)) || "0", 10);
+  if (used + calls > AI_DAILY_CALL_CAP) return false;
+  await env.CHATS.put(key, String(used + calls), { expirationTtl: 60 * 60 * 48 });
+  return true;
+}
+
+function aiText(res) {
+  if (!res) return "";
+  if (typeof res.response === "string") return res.response;
+  if (res.response && typeof res.response === "object") return JSON.stringify(res.response);
+  if (Array.isArray(res.output)) {
+    return res.output.flatMap((o) => o.content || []).filter((c) => c.type === "output_text").map((c) => c.text).join("");
+  }
+  return "";
+}
+
+async function aiRun(env, model, system, user, timeoutMs) {
+  const input = model.includes("gpt-oss")
+    ? { instructions: system, input: user, reasoning: { effort: "low" } }
+    : { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: 3000, temperature: 0 };
+  const res = await Promise.race([
+    env.AI.run(model, input),
+    new Promise((_, rej) => setTimeout(() => rej(new Error("AI timeout")), timeoutMs)),
+  ]);
+  const txt = aiText(res);
+  const json = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1));
+  return Array.isArray(json.v) ? json.v : [];
+}
+
+// Returns { verdicts: Map(headline -> {name,state,amount}) } or null (AI unavailable / capped).
+async function aiClassify(env, headlines, { quick = false } = {}) {
+  if (!env.AI || !headlines.length) return headlines.length ? null : { verdicts: new Map() };
+  const chunks = [];
+  for (let i = 0; i < headlines.length; i += AI_CHUNK) chunks.push(headlines.slice(i, i + AI_CHUNK));
+  if (!(await aiBudget(env, chunks.length * AI_MODELS.length))) {
+    console.log("ai: daily cap reached, using keyword rules");
+    return null;
+  }
+  const system = aiSystemPrompt();
+  const verdicts = new Map();
+  let okCalls = 0;
+  for (const chunk of chunks) {
+    const user = chunk.map((h, i) => `${i}. ${h}`).join("\n");
+    const runs = await Promise.allSettled(AI_MODELS.map((m) => aiRun(env, m, system, user, quick ? 22000 : 90000)));
+    runs.forEach((r, k) => {
+      if (r.status !== "fulfilled") { console.log(`ai: ${AI_MODELS[k]} failed: ${r.reason?.message || r.reason}`); return; }
+      okCalls++;
+      for (const x of r.value) {
+        if (x && x.verdict === "NEW" && Number.isInteger(x.i) && chunk[x.i] && !verdicts.has(chunk[x.i])) {
+          verdicts.set(chunk[x.i], { name: x.name || "", state: x.state || "", amount: x.amount || "" });
+        }
+      }
+    });
+  }
+  if (!okCalls) return null; // every AI call failed -> keyword fallback
+  console.log(`ai: ${verdicts.size} NEW of ${headlines.length} headlines (${okCalls} calls)`);
+  return { verdicts };
+}
+
 async function checkNews(env, opts = {}) {
   const onlyChat = typeof opts === "string" || typeof opts === "number" ? opts : opts.onlyChat;
   const chats = opts.targetChats || (onlyChat ? [onlyChat] : allowedIds(env));
@@ -931,6 +1013,7 @@ async function checkNews(env, opts = {}) {
   }
 
   const candidates = [];
+  const fresh = [];
   for (const r of results) {
     if (r.status !== "fulfilled") continue;
     for (const m of r.value.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
@@ -949,14 +1032,32 @@ async function checkNews(env, opts = {}) {
       if (!headlineKey || seen.has(headlineKey)) continue;
       seen.add(headlineKey);
 
-      const rel = scoreHeadline(headline);
-      if (!rel.ok) continue;
+      fresh.push({ headline, headlineKey, src, link });
+    }
+  }
 
-      const place = placeOf(headline);
-      const name = extractSchemeName(headline, place);
+  // AI screening (free Workers AI, capped). null => AI unavailable, fall back to keyword rules.
+  const ai = await aiClassify(env, fresh.map((f) => f.headline), { quick: !!opts.quick });
+  for (const f of fresh) {
+    {
+      const { headline, headlineKey, src, link } = f;
+      let rel, place, name, amount;
+      if (ai) {
+        const v = ai.verdicts.get(headline);
+        if (!v) continue;
+        rel = { ok: true, score: 10 };
+        place = placeOf(`${v.state || ""} ${headline}`);
+        name = (v.name || "").trim().slice(0, 70) || extractSchemeName(headline, place);
+        amount = (v.amount || "").trim() || extractAmount(headline);
+      } else {
+        rel = scoreHeadline(headline);
+        if (!rel.ok) continue;
+        place = placeOf(headline);
+        name = extractSchemeName(headline, place);
+        amount = extractAmount(headline);
+      }
       if (isKnownScheme(headline, name, knownPairs, added, ignored, headlineKey)) continue;
 
-      const amount = extractAmount(headline);
       const audienceMatch = headline.match(AUDIENCE_RE);
       candidates.push({
         name,
