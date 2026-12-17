@@ -93,7 +93,7 @@ const STATES = [
   [/kerala|केरल|lakshadweep/i, "Kerala", "kl", "Kerala"],
   [/kolkata|कोलकाता/i, "Kolkata", "ko", "Kolkata"],
   [/bengal|बंगाल|mamata|andaman/i, "West Bengal", "wb", "West Bengal"],
-  [/madhya pradesh|\bMP\b|मध्य प्रदेश|mohan yadav/i, "Madhya Pradesh", "mp", "MP & CG"],
+  [/madhya pradesh|मध्य प्रदेश|mohan yadav/i, "Madhya Pradesh", "mp", "MP & CG"],
   [/chhattisgarh|छत्तीसगढ़/i, "Chhattisgarh", "mp", "MP & CG"],
   [/mumbai|मुंबई/i, "Mumbai", "mu", "Mumbai"],
   [/maharashtra|महाराष्ट्र|fadnavis/i, "Maharashtra", "mh", "Maharashtra & Goa"],
@@ -105,7 +105,7 @@ const STATES = [
   [/puducherry|pondicherry|पुडुचेरी/i, "Puducherry", "tn", "Tamil Nadu"],
   [/tamil|तमिल|chennai/i, "Tamil Nadu", "tn", "Tamil Nadu"],
   [/uttarakhand|उत्तराखंड/i, "Uttarakhand", "up", "UP East / UP West"],
-  [/uttar pradesh|\bUP\b|यूपी|उत्तर प्रदेश|yogi|योगी/i, "Uttar Pradesh", "up", "UP East / UP West"],
+  [/uttar pradesh|यूपी|उत्तर प्रदेश|yogi|योगी/i, "Uttar Pradesh", "up", "UP East / UP West"],
   [/sikkim|सिक्किम/i, "Sikkim", "ne", "North East"],
   [/tripura|त्रिपुरा/i, "Tripura", "ne", "North East"],
   [/manipur|मणिपुर/i, "Manipur", "ne", "North East"],
@@ -227,9 +227,15 @@ function normalizeUrl(link) {
   }
 }
 
+// "UP"/"MP" only as capitals: "Up To Rs 36,000" must not mean Uttar Pradesh
+const ABBR_STATE = [[/\bUP\b/, "Uttar Pradesh"], [/\bMP\b/, "Madhya Pradesh"]];
 function placeOf(t) {
   for (const [re, state, circleId, circle] of STATES) {
     if (re.test(t)) return { state, circleId, circle };
+  }
+  for (const [re, name] of ABBR_STATE) {
+    const row = re.test(t) && STATES.find((r) => r[1] === name);
+    if (row) return { state: row[1], circleId: row[2], circle: row[3] };
   }
   return { state: "India / unclear", circleId: "all", circle: "All circles" };
 }
@@ -1075,7 +1081,9 @@ async function checkNews(env, opts = {}) {
         const v = ai.verdicts.get(headline);
         if (!v) continue;
         rel = { ok: true, score: 10 };
-        place = placeOf(`${v.state || ""} ${headline}`);
+        place = /^(central|india|national|all india)$/i.test((v.state || "").trim())
+          ? { state: "Central (all India)", circleId: "all", circle: "All circles" }
+          : placeOf(`${v.state || ""} ${headline}`);
         name = (v.name || "").trim().slice(0, 70) || extractSchemeName(headline, place);
         amount = (v.amount || "").trim() || extractAmount(headline);
         if (NOISE_RE.test(headline)) continue;
