@@ -329,6 +329,8 @@ function jaccard(a, b) {
   return inter / (a.size + b.size - inter);
 }
 
+// "₹4,000", "4,000 रुपये", "Rs 4000/year" -> "4000"
+const amtDigits = (x) => (String(x || "").match(/\d[\d,]*/) || [""])[0].replace(/,/g, "");
 function isSameStory(a, b) {
   const sameOrUnclearState =
     a.state === b.state || a.state === "India / unclear" || b.state === "India / unclear";
@@ -345,10 +347,8 @@ function isSameStory(a, b) {
 
   // Same concrete state + exact rupee figure + same target audience
   if (
-    a.state !== "India / unclear" &&
-    a.state === b.state &&
-    a.amount &&
-    a.amount === b.amount &&
+    (a.state !== "India / unclear" || b.state !== "India / unclear") &&
+    (amtDigits(a.amount) === amtDigits(b.amount) || !amtDigits(a.amount) || !amtDigits(b.amount)) &&
     a.audience &&
     a.audience === b.audience
   ) {
@@ -937,7 +937,7 @@ Output ONLY JSON: {"v":[{"i":0,"verdict":"NO"}, ...]} with one entry per headlin
 const STATE_CODES = { AP: "Andhra Pradesh", AS: "Assam", BR: "Bihar", CG: "Chhattisgarh", DL: "Delhi", GA: "Goa", GJ: "Gujarat", HR: "Haryana", HP: "Himachal Pradesh", JH: "Jharkhand", JK: "J&K", KA: "Karnataka", KL: "Kerala", MP: "Madhya Pradesh", MH: "Maharashtra", OD: "Odisha", OR: "Odisha", PB: "Punjab", RJ: "Rajasthan", SK: "Sikkim", TN: "Tamil Nadu", TS: "Telangana", TG: "Telangana", UP: "Uttar Pradesh", UK: "Uttarakhand", UT: "Uttarakhand", WB: "West Bengal", MN: "Manipur", ML: "Meghalaya", MZ: "Mizoram", NL: "Nagaland", TR: "Tripura", AR: "Arunachal Pradesh", PY: "Puducherry" };
 const KNOWN_STATE_AUD = new Set(KNOWN_META.filter(([c]) => c !== "ALL").map(([c, cat]) => `${STATE_CODES[c] || c}|${cat}`));
 const AUD_RULES = [["Women", /women|woman|mahila|behna|bahin|महिला|बहन|बेटी/i], ["Farmer", /farmer|kisan|किसान|अन्नदाता/i], ["Student", /student|scholar|छात्र|विद्यार्थी/i], ["Pension", /pension|elderly|senior|पेंशन|वृद्ध|बुजुर्ग/i]];
-const SPECIFIC_BENEFIT_RE = /₹|rs\.?\s?\d|\d[\d,]*\s*(?:rupees|रुपये|हजार|lakh|लाख)|incentive|scholarship|stipend|allowance|bonus|pension|छात्रवृत्ति|प्रोत्साहन|भत्ता/i;
+const SPECIFIC_BENEFIT_RE = /incentive|scholarship|stipend|allowance|bonus|pension|छात्रवृत्ति|प्रोत्साहन|भत्ता/i;
 function isVagueKnownStory(headline, state) {
   if (SPECIFIC_BENEFIT_RE.test(headline)) return false;
   const nm = extractSchemeName(headline, { state });
@@ -981,10 +981,15 @@ async function aiRun(env, model, system, user, timeoutMs) {
 // Returns { verdicts: Map(headline -> {name,state,amount}) } or null (AI unavailable / capped).
 async function aiClassify(env, headlines, { quick = false } = {}) {
   if (!env.AI || !headlines.length) return headlines.length ? null : { verdicts: new Map() };
-  const chunks = [];
-  for (let i = 0; i < headlines.length; i += AI_CHUNK) chunks.push(headlines.slice(i, i + AI_CHUNK));
+  // Jobs: llama reads all headlines at once; gpt-oss (slower) gets small batches in parallel
+  // so it finishes inside the ~25s a manual check has.
+  const jobs = [];
+  for (const model of AI_MODELS) {
+    const size = model.includes("gpt-oss") ? 20 : AI_CHUNK;
+    for (let i = 0; i < headlines.length; i += size) jobs.push({ model, chunk: headlines.slice(i, i + size) });
+  }
   const left = await aiBudgetLeft(env);
-  if (left < 600 * chunks.length) {
+  if (left < 600 * 2) {
     console.log(`ai: daily cap reached (${Math.round(AI_DAILY_NEURON_CAP - left)} used), using keyword rules`);
     return null;
   }
@@ -992,25 +997,23 @@ async function aiClassify(env, headlines, { quick = false } = {}) {
   const verdicts = new Map();
   let okCalls = 0;
   let spent = 0;
-  for (const chunk of chunks) {
-    const user = chunk.map((h, i) => `${i}. ${h}`).join("\n");
-    const runs = await Promise.allSettled(AI_MODELS.map((m) => aiRun(env, m, system, user, quick ? 22000 : 90000)));
-    runs.forEach((r, k) => {
-      if (r.status !== "fulfilled") { console.log(`ai: ${AI_MODELS[k]} failed: ${r.reason?.message || r.reason}`); return; }
-      okCalls++;
-      spent += r.value.neurons;
-      for (const x of r.value.v) {
-        if (x && x.verdict === "NEW" && Number.isInteger(x.i) && chunk[x.i] && !verdicts.has(chunk[x.i])) {
-          verdicts.set(chunk[x.i], { name: x.name || "", state: x.state || "", amount: x.amount || "" });
-        }
+  const runs = await Promise.allSettled(jobs.map((j) =>
+    aiRun(env, j.model, system, j.chunk.map((h, i) => `${i}. ${h}`).join("\n"), quick ? 22000 : 90000)));
+  runs.forEach((r, k) => {
+    const { model, chunk } = jobs[k];
+    if (r.status !== "fulfilled") { console.log(`ai: ${model} failed: ${r.reason?.message || r.reason}`); return; }
+    okCalls++;
+    spent += r.value.neurons;
+    for (const x of r.value.v) {
+      if (x && x.verdict === "NEW" && Number.isInteger(x.i) && chunk[x.i] && !verdicts.has(chunk[x.i])) {
+        verdicts.set(chunk[x.i], { name: x.name || "", state: x.state || "", amount: x.amount || "" });
       }
-    });
-  }
-  // failed calls may still have been billed against the free allowance: count an estimate
-  spent += (chunks.length * AI_MODELS.length - okCalls) * 100;
+    }
+  });
+  spent += (jobs.length - okCalls) * 100; // failed calls may still be billed: count an estimate
   await aiSpend(env, spent);
   if (!okCalls) return null; // every AI call failed -> keyword fallback
-  console.log(`ai: ${verdicts.size} NEW of ${headlines.length} headlines (${okCalls} calls)`);
+  console.log(`ai: ${verdicts.size} NEW of ${headlines.length} headlines (${okCalls}/${jobs.length} calls ok)`);
   return { verdicts };
 }
 
@@ -1093,7 +1096,7 @@ async function checkNews(env, opts = {}) {
         headlineKey,
         amount,
         score: rel.score,
-        audience: audienceMatch ? audienceMatch[0].toLowerCase() : "",
+        audience: (AUD_RULES.find(([, re]) => re.test(headline)) || [audienceMatch ? audienceMatch[0].toLowerCase() : ""])[0],
         tokens: storyTokens(headline),
         nameTokens: storyTokens(name),
         links: [{ src: src.slice(0, 30), url: link }],
@@ -1110,6 +1113,10 @@ async function checkNews(env, opts = {}) {
     const match = groups.find((g) => isSameStory(g, cand));
     if (match) {
       if (!match.amount && cand.amount) match.amount = cand.amount;
+      if (match.state === "India / unclear" && cand.state !== "India / unclear") {
+        const { state, circleId, circle } = cand;
+        Object.assign(match, { state, circleId, circle });
+      }
       if (match.state === "India / unclear" && cand.state !== "India / unclear") {
         match.state = cand.state;
         match.circleId = cand.circleId;
