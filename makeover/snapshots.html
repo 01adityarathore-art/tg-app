@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>@DBTPLEHBot — Makeover UI Snapshots</title>
+<title>@DBTPLEHBot — Reply-Keyboard UI Snapshots</title>
 <style>
   :root {
     --page-bg: #f1f5f9;
@@ -19,11 +19,9 @@
     --tg-text: #111827;
     --tg-meta: #6b7280;
     --tg-link: #1d6ab8;
-    --tg-inline-bg: rgba(31, 60, 88, 0.42);
-    --tg-inline-text: #ffffff;
-    --tg-inline-hover: rgba(31, 60, 88, 0.56);
-    --tg-kbd-bg: #ebeff3;
+    --tg-kbd-bg: #e5eaef;
     --tg-kbd-btn: #ffffff;
+    --tg-kbd-btn-hover: #f8fafc;
     --tg-kbd-text: #1f2937;
     --tg-input-bg: #ffffff;
     --tg-border: #d1d5db;
@@ -43,11 +41,9 @@
     --tg-text: #f1f5f9;
     --tg-meta: #8da2b5;
     --tg-link: #64b5f6;
-    --tg-inline-bg: rgba(41, 65, 89, 0.82);
-    --tg-inline-text: #e2e8f0;
-    --tg-inline-hover: rgba(58, 91, 124, 0.92);
     --tg-kbd-bg: #151e27;
     --tg-kbd-btn: #23303f;
+    --tg-kbd-btn-hover: #2d3e51;
     --tg-kbd-text: #f1f5f9;
     --tg-input-bg: #17212b;
     --tg-border: #22303e;
@@ -89,7 +85,7 @@
     max-width: 1440px;
     margin: 0 auto;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
     gap: 26px;
     align-items: start;
   }
@@ -120,7 +116,7 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    min-height: 700px;
+    min-height: 710px;
   }
   .tg-header {
     background: var(--tg-header);
@@ -178,8 +174,8 @@
   .bubble {
     padding: 8px 11px;
     border-radius: 14px;
-    font-size: 13.5px;
-    line-height: 1.42;
+    font-size: 13.3px;
+    line-height: 1.4;
     color: var(--tg-text);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
     word-break: break-word;
@@ -203,36 +199,6 @@
   }
   .clear { clear: both; }
 
-  .inline-kbd {
-    width: 100%;
-    margin-top: 4px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .inline-row {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    gap: 4px;
-  }
-  .inline-btn {
-    background: var(--tg-inline-bg);
-    color: var(--tg-inline-text);
-    border: 0;
-    border-radius: 9px;
-    padding: 8px 6px;
-    font-size: 12.2px;
-    font-weight: 600;
-    text-align: center;
-    cursor: pointer;
-    backdrop-filter: blur(6px);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .inline-btn:hover { background: var(--tg-inline-hover); }
-
   .composer {
     background: var(--tg-input-bg);
     border-top: 1px solid var(--tg-border);
@@ -252,16 +218,13 @@
   }
   .input-placeholder {
     flex: 1;
-    font-size: 13px;
+    font-size: 12.5px;
     color: var(--tg-meta);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .kbd-icon {
-    font-size: 16px;
-    color: var(--tg-meta);
-  }
+  .kbd-icon { font-size: 16px; color: var(--tg-meta); }
 
   .reply-kbd {
     background: var(--tg-kbd-bg);
@@ -273,7 +236,8 @@
   }
   .reply-row {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     gap: 6px;
   }
   .reply-btn {
@@ -281,20 +245,40 @@
     color: var(--tg-kbd-text);
     border: 0;
     border-radius: 9px;
-    padding: 10px 8px;
-    font-size: 13px;
+    padding: 9px 7px;
+    font-size: 12.7px;
     font-weight: 600;
     text-align: center;
     box-shadow: 0 1px 1px rgba(0,0,0,0.08);
     position: relative;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
+  .reply-btn:hover { background: var(--tg-kbd-btn-hover); }
   .reply-btn.webapp::after {
     content: "↗";
     position: absolute;
-    top: 4px;
-    right: 7px;
+    top: 3px;
+    right: 6px;
     font-size: 10px;
     color: var(--tg-meta);
+  }
+  .reply-btn.home {
+    color: var(--tg-link);
+  }
+
+  /* Compact grid for 22 Airtel circles in reply keyboard */
+  .reply-kbd.circles {
+    padding: 6px;
+    gap: 4px;
+  }
+  .reply-kbd.circles .reply-row { gap: 4px; }
+  .reply-kbd.circles .reply-btn {
+    padding: 6px 5px;
+    font-size: 11.4px;
+    border-radius: 7px;
   }
 
   body.single-mode { padding: 16px; display: flex; justify-content: center; }
@@ -307,8 +291,8 @@
 <body>
   <div class="topbar">
     <div>
-      <h1>@DBTPLEHBot — Makeover UI Snapshots</h1>
-      <p>Interactive Telegram chat mockups for Aditya's approval (branch <code>makeover</code> · pre-deploy preview)</p>
+      <h1>@DBTPLEHBot — Reply-Keyboard UI Snapshots</h1>
+      <p>Zero inline buttons · 100% persistent reply keyboards below chat (branch <code>makeover</code> · pre-deploy preview)</p>
     </div>
     <div class="controls">
       <button class="ctrl-btn active" id="btnLight" onclick="setTheme('light')">☀️ Light</button>
@@ -317,9 +301,9 @@
   </div>
 
   <div class="grid">
-    <!-- SCREEN 1: Welcome + Main Keyboard -->
+    <!-- SCREEN 1: Welcome + Main Menu Keyboard -->
     <section class="screen-wrap" data-screen="1">
-      <div class="screen-caption"><h2>1. Welcome &amp; Persistent Main Menu</h2><span>/start</span></div>
+      <div class="screen-caption"><h2>1. Welcome &amp; Main Menu Keyboard</h2><span>/start</span></div>
       <div class="phone">
         <div class="tg-header">
           <span class="tg-back">‹</span>
@@ -339,8 +323,8 @@
             <div class="bubble">
               👋 <b>Welcome to India DBT Intelligence</b><br><br>
               I monitor Indian news (Bing News English + Hindi + PIB) for newly launched <b>DBT cash schemes</b> — women, farmers, pensions, and students — and tag each alert with its state and <b>Airtel circle</b>.<br><br>
-              • <b>✅ Add</b> sends a scheme to your live DBT dashboard<br>
-              • <b>❌ Ignore</b> mutes it so it won't alert again<br>
+              • <b>✅ Add #N</b> sends a scheme to your live DBT dashboard<br>
+              • <b>❌ Ignore #N</b> mutes it so it won't alert again<br>
               • <b>🗺️ By state</b> filters recent alerts by Airtel circle<br>
               • <b>⚙️ Settings</b> controls daily timing (8 / 9 / 10 AM) &amp; filters<br><br>
               Use the menu buttons below anytime 👇
@@ -370,9 +354,9 @@
       </div>
     </section>
 
-    <!-- SCREEN 2: Alert Card -->
+    <!-- SCREEN 2: Numbered Alert Cards + Action Reply Keyboard -->
     <section class="screen-wrap" data-screen="2">
-      <div class="screen-caption"><h2>2. Upgraded Alert Card</h2><span>🔎 Check now · EN + HI</span></div>
+      <div class="screen-caption"><h2>2. Numbered Alerts + Action Keyboard</h2><span>🔎 Check now · EN + HI</span></div>
       <div class="phone">
         <div class="tg-header">
           <span class="tg-back">‹</span>
@@ -381,9 +365,9 @@
             <div class="tg-title">India DBT Bot</div>
             <div class="tg-sub">bot</div>
           </div>
-          <span class="tg-badge">Alert Card</span>
+          <span class="tg-badge">Batch #1–#2</span>
         </div>
-        <div class="chat">
+        <div class="chat" id="alertChat">
           <div class="msg-row out">
             <div class="bubble">🔎 Check now <span class="time">09:02 ✓✓</span></div>
           </div>
@@ -392,52 +376,52 @@
           </div>
           <div class="msg-row in">
             <div class="bubble">
-              🆕 <b>Mukhyamantri Maiya Protsahan Yojana</b><br>
+              🆕 <b>#1 · Mukhyamantri Maiya Protsahan Yojana</b><br>
               Jharkhand CM launches ₹2,500 monthly DBT scheme for women beneficiaries<br><br>
               📍 Jharkhand &nbsp;·&nbsp; 📶 Airtel: Bihar &amp; Jharkhand<br>
               💰 ₹2,500/month<br>
               📰 <a href="#ht">Hindustan Times</a> · <a href="#ie">Indian Express</a> · <a href="#pib">PIB</a>
               <span class="time">09:02</span><div class="clear"></div>
             </div>
-            <div class="inline-kbd">
-              <div class="inline-row">
-                <button class="inline-btn" onclick="toggleDemoCard(this, 'add')">✅ Add</button>
-                <button class="inline-btn" onclick="toggleDemoCard(this, 'ign')">❌ Ignore</button>
-                <button class="inline-btn">🔗 Read</button>
-              </div>
-            </div>
           </div>
           <div class="msg-row in">
             <div class="bubble">
-              🆕 <b>मुख्यमंत्री बालिका छात्रवृत्ति योजना</b><br>
+              🆕 <b>#2 · मुख्यमंत्री बालिका छात्रवृत्ति योजना</b><br>
               बिहार में नई छात्रवृत्ति योजना शुरू, छात्राओं के खाते में आएंगे 1500 रुपये प्रतिमाह<br><br>
               📍 Bihar &nbsp;·&nbsp; 📶 Airtel: Bihar &amp; Jharkhand<br>
               💰 ₹1500/month<br>
               📰 <a href="#lh">Live Hindustan</a>
               <span class="time">09:02</span><div class="clear"></div>
             </div>
-            <div class="inline-kbd">
-              <div class="inline-row">
-                <button class="inline-btn">✅ Added to dashboard</button>
-                <button class="inline-btn">🔗 Read</button>
-              </div>
-            </div>
           </div>
           <div class="msg-row in">
-            <div class="bubble">✅ Done: <b>2</b> new schemes sent above. <span class="time">09:02</span></div>
+            <div class="bubble">✅ Done: <b>2</b> new schemes above. Tap an action below: <span class="time">09:02</span></div>
           </div>
         </div>
         <div class="composer">
           <span class="menu-pill">Open app</span>
-          <span class="input-placeholder">Tap a menu button or send /check…</span>
+          <span class="input-placeholder">Tap ✅ Add #N, ❌ Ignore #N, or 🏠 Menu</span>
           <span class="kbd-icon">⌨️</span>
+        </div>
+        <div class="reply-kbd" id="alertKbd">
+          <div class="reply-row" data-num="1">
+            <button class="reply-btn" onclick="simAlert(1, 'add', 'Mukhyamantri Maiya Protsahan Yojana')">✅ Add #1</button>
+            <button class="reply-btn" onclick="simAlert(1, 'ign', 'Mukhyamantri Maiya Protsahan Yojana')">❌ Ignore #1</button>
+          </div>
+          <div class="reply-row" data-num="2">
+            <button class="reply-btn" onclick="simAlert(2, 'add', 'मुख्यमंत्री बालिका छात्रवृत्ति योजना')">✅ Add #2</button>
+            <button class="reply-btn" onclick="simAlert(2, 'ign', 'मुख्यमंत्री बालिका छात्रवृत्ति योजना')">❌ Ignore #2</button>
+          </div>
+          <div class="reply-row">
+            <button class="reply-btn home">🏠 Menu</button>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- SCREEN 3: By State (Circle Picker + Circle Alerts) -->
+    <!-- SCREEN 3: By State (22-Circle Reply Keyboard + Normal List Message) -->
     <section class="screen-wrap" data-screen="3">
-      <div class="screen-caption"><h2>3. By State (Airtel Circles)</h2><span>🗺️ By state → Drill-down</span></div>
+      <div class="screen-caption"><h2>3. By State (22-Circle Keyboard)</h2><span>🗺️ By state</span></div>
       <div class="phone">
         <div class="tg-header">
           <span class="tg-back">‹</span>
@@ -446,7 +430,7 @@
             <div class="tg-title">India DBT Bot</div>
             <div class="tg-sub">bot</div>
           </div>
-          <span class="tg-badge">Circles</span>
+          <span class="tg-badge">22 Circles</span>
         </div>
         <div class="chat">
           <div class="msg-row out">
@@ -455,22 +439,12 @@
           <div class="msg-row in">
             <div class="bubble">
               🗺️ <b>Browse Alerts by Airtel Circle</b><br><br>
-              Pick a telecom circle to see recent DBT scheme alerts detected there (4 recent tracked):
+              Pick a circle from the keyboard below (4 recent tracked):
               <span class="time">09:04</span><div class="clear"></div>
             </div>
-            <div class="inline-kbd">
-              <div class="inline-row"><button class="inline-btn">AP</button><button class="inline-btn">Assam</button></div>
-              <div class="inline-row"><button class="inline-btn">Bihar &amp; Jharkhand (2)</button><button class="inline-btn">Delhi</button></div>
-              <div class="inline-row"><button class="inline-btn">Gujarat</button><button class="inline-btn">Haryana</button></div>
-              <div class="inline-row"><button class="inline-btn">HP</button><button class="inline-btn">J&amp;K</button></div>
-              <div class="inline-row"><button class="inline-btn">Karnataka (1)</button><button class="inline-btn">Kerala</button></div>
-              <div class="inline-row"><button class="inline-btn">Kolkata</button><button class="inline-btn">MP &amp; CG</button></div>
-              <div class="inline-row"><button class="inline-btn">Maharashtra &amp; Goa</button><button class="inline-btn">Mumbai</button></div>
-              <div class="inline-row"><button class="inline-btn">North East</button><button class="inline-btn">Odisha</button></div>
-              <div class="inline-row"><button class="inline-btn">Punjab</button><button class="inline-btn">Rajasthan</button></div>
-              <div class="inline-row"><button class="inline-btn">Tamil Nadu</button><button class="inline-btn">UP East / UP West</button></div>
-              <div class="inline-row"><button class="inline-btn">West Bengal</button><button class="inline-btn">All circles (1)</button></div>
-            </div>
+          </div>
+          <div class="msg-row out">
+            <div class="bubble">Bihar &amp; Jharkhand (2) <span class="time">09:04 ✓✓</span></div>
           </div>
           <div class="msg-row in">
             <div class="bubble">
@@ -481,22 +455,33 @@
               &nbsp;&nbsp;&nbsp;&nbsp;Bihar · ₹1500/month · 2026-12-17
               <span class="time">09:04</span><div class="clear"></div>
             </div>
-            <div class="inline-kbd">
-              <div class="inline-row"><button class="inline-btn">⬅️ All circles</button></div>
-            </div>
           </div>
         </div>
         <div class="composer">
           <span class="menu-pill">Open app</span>
-          <span class="input-placeholder">Tap a menu button or send /check…</span>
+          <span class="input-placeholder">Tap an Airtel circle or 🏠 Menu</span>
           <span class="kbd-icon">⌨️</span>
+        </div>
+        <div class="reply-kbd circles">
+          <div class="reply-row"><button class="reply-btn">AP</button><button class="reply-btn">Assam</button></div>
+          <div class="reply-row"><button class="reply-btn">Bihar &amp; Jharkhand (2)</button><button class="reply-btn">Delhi</button></div>
+          <div class="reply-row"><button class="reply-btn">Gujarat</button><button class="reply-btn">Haryana</button></div>
+          <div class="reply-row"><button class="reply-btn">HP</button><button class="reply-btn">J&amp;K</button></div>
+          <div class="reply-row"><button class="reply-btn">Karnataka (1)</button><button class="reply-btn">Kerala</button></div>
+          <div class="reply-row"><button class="reply-btn">Kolkata</button><button class="reply-btn">MP &amp; CG</button></div>
+          <div class="reply-row"><button class="reply-btn">Maharashtra &amp; Goa</button><button class="reply-btn">Mumbai</button></div>
+          <div class="reply-row"><button class="reply-btn">North East</button><button class="reply-btn">Odisha</button></div>
+          <div class="reply-row"><button class="reply-btn">Punjab</button><button class="reply-btn">Rajasthan</button></div>
+          <div class="reply-row"><button class="reply-btn">Tamil Nadu</button><button class="reply-btn">UP East / UP West</button></div>
+          <div class="reply-row"><button class="reply-btn">West Bengal</button><button class="reply-btn">All circles (1)</button></div>
+          <div class="reply-row"><button class="reply-btn home">🏠 Menu</button></div>
         </div>
       </div>
     </section>
 
-    <!-- SCREEN 4: Settings -->
+    <!-- SCREEN 4: Settings (Reply Keyboard + 1-Line Confirmation) -->
     <section class="screen-wrap" data-screen="4">
-      <div class="screen-caption"><h2>4. Settings (Stored in KV)</h2><span>⚙️ Settings</span></div>
+      <div class="screen-caption"><h2>4. Settings (Reply Keyboard)</h2><span>⚙️ Settings</span></div>
       <div class="phone">
         <div class="tg-header">
           <span class="tg-back">‹</span>
@@ -507,57 +492,52 @@
           </div>
           <span class="tg-badge">Preferences</span>
         </div>
-        <div class="chat">
+        <div class="chat" id="settingsChat">
           <div class="msg-row out">
             <div class="bubble">⚙️ Settings <span class="time">09:05 ✓✓</span></div>
           </div>
           <div class="msg-row in">
-            <div class="bubble" id="settingsText">
+            <div class="bubble">
               ⚙️ <b>Bot Settings</b><br><br>
               • <b>Daily alerts:</b> 🔔 ON (daily scan)<br>
               • <b>Alert time:</b> 🕘 9:00 AM IST<br>
               • <b>Unclear-state news:</b> 🔊 Shown<br><br>
-              <i>Tap any button below to update your preferences:</i>
+              Use the keyboard below to update any option or tap <b>🏠 Menu</b>.
               <span class="time">09:05</span><div class="clear"></div>
             </div>
-            <div class="inline-kbd" id="settingsKbd">
-              <div class="inline-row">
-                <button class="inline-btn" onclick="simSet('toggleAlerts')">🔔 Daily alerts: ON</button>
-              </div>
-              <div class="inline-row">
-                <button class="inline-btn" onclick="simSet('hour',8)">8 AM</button>
-                <button class="inline-btn" onclick="simSet('hour',9)">✅ 9 AM</button>
-                <button class="inline-btn" onclick="simSet('hour',10)">10 AM</button>
-              </div>
-              <div class="inline-row">
-                <button class="inline-btn" onclick="simSet('toggleUnclear')">🔊 Unclear state: SHOWN</button>
-              </div>
-            </div>
+          </div>
+          <div class="msg-row out">
+            <div class="bubble">8 AM <span class="time">09:05 ✓✓</span></div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble">🕘 Daily alert time set to 8:00 AM IST. <span class="time">09:05</span></div>
           </div>
         </div>
         <div class="composer">
           <span class="menu-pill">Open app</span>
-          <span class="input-placeholder">Tap a menu button or send /check…</span>
+          <span class="input-placeholder">Tap a setting to update or 🏠 Menu</span>
           <span class="kbd-icon">⌨️</span>
         </div>
-        <div class="reply-kbd">
+        <div class="reply-kbd" id="settingsKbd">
           <div class="reply-row">
-            <div class="reply-btn">🔎 Check now</div>
-            <div class="reply-btn">🆕 Latest</div>
+            <button class="reply-btn" onclick="simSet('toggleAlerts')">🔔 Alerts: ON</button>
           </div>
           <div class="reply-row">
-            <div class="reply-btn">🗺️ By state</div>
-            <div class="reply-btn">📌 Saved</div>
+            <button class="reply-btn" onclick="simSet('hour',8)">8 AM ✅</button>
+            <button class="reply-btn" onclick="simSet('hour',9)">9 AM</button>
+            <button class="reply-btn" onclick="simSet('hour',10)">10 AM</button>
           </div>
           <div class="reply-row">
-            <div class="reply-btn webapp">📊 Dashboard</div>
-            <div class="reply-btn">⚙️ Settings</div>
+            <button class="reply-btn" onclick="simSet('toggleUnclear')">🌫️ Unclear state: Shown</button>
+          </div>
+          <div class="reply-row">
+            <button class="reply-btn home">🏠 Menu</button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- SCREEN 5: Latest & Saved Lists -->
+    <!-- SCREEN 5: Latest Alerts & Saved Schemes -->
     <section class="screen-wrap" data-screen="5">
       <div class="screen-caption"><h2>5. Latest Alerts &amp; Saved Schemes</h2><span>🆕 Latest · 📌 Saved</span></div>
       <div class="phone">
@@ -605,6 +585,20 @@
           <span class="input-placeholder">Tap a menu button or send /check…</span>
           <span class="kbd-icon">⌨️</span>
         </div>
+        <div class="reply-kbd">
+          <div class="reply-row">
+            <div class="reply-btn">🔎 Check now</div>
+            <div class="reply-btn">🆕 Latest</div>
+          </div>
+          <div class="reply-row">
+            <div class="reply-btn">🗺️ By state</div>
+            <div class="reply-btn">📌 Saved</div>
+          </div>
+          <div class="reply-row">
+            <div class="reply-btn webapp">📊 Dashboard</div>
+            <div class="reply-btn">⚙️ Settings</div>
+          </div>
+        </div>
       </div>
     </section>
   </div>
@@ -616,34 +610,56 @@
     document.getElementById("btnDark").classList.toggle("active", mode === "dark");
   }
 
-  function toggleDemoCard(btn, type) {
-    const row = btn.parentElement;
-    row.innerHTML = `<button class="inline-btn">${type === "add" ? "✅ Added to dashboard" : "❌ Ignored"}</button><button class="inline-btn">🔗 Read</button>`;
+  function simAlert(num, type, name) {
+    const chat = document.getElementById("alertChat");
+    const kbd = document.getElementById("alertKbd");
+    const label = type === "add" ? `✅ Add #${num}` : `❌ Ignore #${num}`;
+    const reply = type === "add"
+      ? `✅ Added <b>${name}</b> (#${num}) to dashboard.`
+      : `❌ Ignored <b>${name}</b> (#${num}) — won't alert about this again.`;
+    chat.insertAdjacentHTML("beforeend", `<div class="msg-row out"><div class="bubble">${label} <span class="time">09:03 ✓✓</span></div></div>`);
+    chat.insertAdjacentHTML("beforeend", `<div class="msg-row in"><div class="bubble">${reply} <span class="time">09:03</span></div></div>`);
+    const row = kbd.querySelector(`.reply-row[data-num="${num}"]`);
+    if (row) row.remove();
+    if (!kbd.querySelector(".reply-row[data-num]")) {
+      kbd.innerHTML = `
+        <div class="reply-row"><div class="reply-btn">🔎 Check now</div><div class="reply-btn">🆕 Latest</div></div>
+        <div class="reply-row"><div class="reply-btn">🗺️ By state</div><div class="reply-btn">📌 Saved</div></div>
+        <div class="reply-row"><div class="reply-btn webapp">📊 Dashboard</div><div class="reply-btn">⚙️ Settings</div></div>`;
+    }
   }
 
-  const demoState = { alerts: true, hour: 9, muteUnclear: false };
+  const demoState = { alerts: true, hour: 8, muteUnclear: false };
   function simSet(action, val) {
-    if (action === "toggleAlerts") demoState.alerts = !demoState.alerts;
-    if (action === "hour") demoState.hour = val;
-    if (action === "toggleUnclear") demoState.muteUnclear = !demoState.muteUnclear;
-    document.getElementById("settingsText").innerHTML = `
-      ⚙️ <b>Bot Settings</b><br><br>
-      • <b>Daily alerts:</b> ${demoState.alerts ? "🔔 ON (daily scan)" : "🔕 OFF (paused)"}<br>
-      • <b>Alert time:</b> 🕘 ${demoState.hour}:00 AM IST<br>
-      • <b>Unclear-state news:</b> ${demoState.muteUnclear ? "🔇 Muted (India / unclear skipped)" : "🔊 Shown"}<br><br>
-      <i>Tap any button below to update your preferences:</i>
-      <span class="time">09:05</span><div class="clear"></div>`;
+    let sent = "";
+    let conf = "";
+    if (action === "toggleAlerts") {
+      demoState.alerts = !demoState.alerts;
+      sent = demoState.alerts ? "🔕 Alerts: OFF" : "🔔 Alerts: ON";
+      conf = demoState.alerts ? "🔔 Daily alerts turned ON." : "🔕 Daily alerts turned OFF.";
+    } else if (action === "hour") {
+      demoState.hour = val;
+      sent = `${val} AM`;
+      conf = `🕘 Daily alert time set to ${val}:00 AM IST.`;
+    } else {
+      demoState.muteUnclear = !demoState.muteUnclear;
+      sent = demoState.muteUnclear ? "🌫️ Unclear state: Shown" : "🌫️ Unclear state: Muted";
+      conf = demoState.muteUnclear ? "🌫️ Unclear-state news muted." : "🌫️ Unclear-state news shown.";
+    }
+    const chat = document.getElementById("settingsChat");
+    chat.insertAdjacentHTML("beforeend", `<div class="msg-row out"><div class="bubble">${sent} <span class="time">09:06 ✓✓</span></div></div>`);
+    chat.insertAdjacentHTML("beforeend", `<div class="msg-row in"><div class="bubble">${conf} <span class="time">09:06</span></div></div>`);
     document.getElementById("settingsKbd").innerHTML = `
-      <div class="inline-row"><button class="inline-btn" onclick="simSet('toggleAlerts')">${demoState.alerts ? "🔔 Daily alerts: ON" : "🔕 Daily alerts: OFF"}</button></div>
-      <div class="inline-row">
-        <button class="inline-btn" onclick="simSet('hour',8)">${demoState.hour === 8 ? "✅ 8 AM" : "8 AM"}</button>
-        <button class="inline-btn" onclick="simSet('hour',9)">${demoState.hour === 9 ? "✅ 9 AM" : "9 AM"}</button>
-        <button class="inline-btn" onclick="simSet('hour',10)">${demoState.hour === 10 ? "✅ 10 AM" : "10 AM"}</button>
+      <div class="reply-row"><button class="reply-btn" onclick="simSet('toggleAlerts')">${demoState.alerts ? "🔔 Alerts: ON" : "🔕 Alerts: OFF"}</button></div>
+      <div class="reply-row">
+        <button class="reply-btn" onclick="simSet('hour',8)">${demoState.hour === 8 ? "8 AM ✅" : "8 AM"}</button>
+        <button class="reply-btn" onclick="simSet('hour',9)">${demoState.hour === 9 ? "9 AM ✅" : "9 AM"}</button>
+        <button class="reply-btn" onclick="simSet('hour',10)">${demoState.hour === 10 ? "10 AM ✅" : "10 AM"}</button>
       </div>
-      <div class="inline-row"><button class="inline-btn" onclick="simSet('toggleUnclear')">${demoState.muteUnclear ? "🔇 Unclear state: MUTED" : "🔊 Unclear state: SHOWN"}</button></div>`;
+      <div class="reply-row"><button class="reply-btn" onclick="simSet('toggleUnclear')">${demoState.muteUnclear ? "🌫️ Unclear state: Muted" : "🌫️ Unclear state: Shown"}</button></div>
+      <div class="reply-row"><button class="reply-btn home">🏠 Menu</button></div>`;
   }
 
-  // Optional query params for clean single-screen PNG export: ?screen=1..5&theme=dark
   const params = new URLSearchParams(location.search);
   if (params.get("theme") === "dark") setTheme("dark");
   const scr = params.get("screen");

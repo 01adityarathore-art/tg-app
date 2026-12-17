@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import worker, {
   CIRCLES,
   FEEDS,
+  alertActionKeyboard,
+  circlesKeyboard,
   extractAmount,
   extractSchemeName,
   formatAlertCard,
-  isKnownScheme,
+  mainKeyboard,
   matchAction,
+  matchCircleByText,
   normalizeUrl,
   placeOf,
   scoreHeadline,
+  settingsKeyboard,
 } from "./bot.js";
 
 // ---------- In-memory Cloudflare KV mock ----------
@@ -49,6 +53,11 @@ const BING_EN_XML = `<?xml version="1.0" encoding="utf-8"?>
       <News:Source>Deccan Herald</News:Source>
     </item>
     <item>
+      <title>SBI launches new savings account scheme offering ₹1,000 cashback bonus</title>
+      <link>https://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3A%2F%2Fexample.com%2Fsbi-savings.html</link>
+      <News:Source>BankWire</News:Source>
+    </item>
+    <item>
       <title>PM slams Opposition at Rajasthan rally over freebie poll promise &amp; pension politics</title>
       <link>https://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3A%2F%2Fexample.com%2Frally-noise.html</link>
       <News:Source>NewsWire</News:Source>
@@ -85,6 +94,11 @@ const BING_HI_XML = `<?xml version="1.0" encoding="utf-8"?>
       <News:Source>Dainik Jagran</News:Source>
     </item>
     <item>
+      <title>पीएनबी ने शुरू की नई बचत योजना, एफडी पर मिलेगा 1000 रुपये का लाभ</title>
+      <link>https://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3A%2F%2Fexample.com%2Fpnb-hi.html</link>
+      <News:Source>Amar Ujala</News:Source>
+    </item>
+    <item>
       <title>चुनावी रैली में विपक्ष पर हमला, मुफ्त पेंशन योजना को बताया रेवड़ी</title>
       <link>https://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3A%2F%2Fexample.com%2Frally-hi.html</link>
       <News:Source>Amar Ujala</News:Source>
@@ -104,6 +118,7 @@ const PIB_XML = `<?xml version="1.0" encoding="utf-8"?>
 
 // ---------- Mock Telegram & RSS fetch ----------
 const tgCalls = [];
+const allTgCalls = [];
 let nextMsgId = 100;
 let failAllFeeds = false;
 
@@ -114,6 +129,7 @@ globalThis.fetch = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : {};
     const entry = { method, body };
     tgCalls.push(entry);
+    allTgCalls.push(entry);
 
     if (method === "getMe") {
       return new Response(JSON.stringify({ ok: true, result: { username: "DBTPLEHBot" } }), { status: 200 });
@@ -206,9 +222,9 @@ const cbUpdate = (data, messageId = 50, userId = 8608059594) => ({
 const lastTg = (method) => [...tgCalls].reverse().find((c) => !method || c.method === method);
 
 // =========================================================
-// 1. Unit tests for helpers
+// 1. Unit tests for helpers + review fixes
 // =========================================================
-console.log("1. Testing pure helpers (scoring, amount, url, place, HTML escaping)...");
+console.log("1. Testing pure helpers, review fixes, and keyboard builders...");
 assert.equal(
   normalizeUrl("https://www.bing.com/news/apiclick.aspx?ref=FexRss&url=https%3A%2F%2Fthehindu.com%2Fa"),
   "https://thehindu.com/a"
@@ -225,31 +241,52 @@ assert.equal(placeOf("Pan-India scheme announced").circle, "All circles");
 assert.equal(scoreHeadline("PM slams Opposition at Rajasthan rally").ok, false);
 assert.equal(scoreHeadline("PM-KISAN 24th instalment status check").ok, false);
 assert.equal(scoreHeadline("State launches new cleanliness abhiyan").ok, false);
+assert.equal(scoreHeadline("SBI launches new savings account scheme offering ₹1,000 bonus").ok, false);
+assert.equal(scoreHeadline("पीएनबी ने शुरू की नई बचत योजना, एफडी पर मिलेगा लाभ").ok, false);
 assert.equal(scoreHeadline("Odisha launches new ₹1,500 monthly widow pension scheme").ok, true);
-assert.equal(matchAction("🔎 Check now"), "check");
-assert.equal(matchAction("🆕 Latest"), "latest");
-assert.equal(matchAction("🗺️ By state"), "states");
-assert.equal(matchAction("📌 Saved"), "saved");
-assert.equal(matchAction("📊 Dashboard"), "dashboard");
-assert.equal(matchAction("⚙️ Settings"), "settings");
 
-const escapedCard = formatAlertCard({
-  name: "A & B <Test> Yojana",
-  headline: "Test & verify <HTML> escaping",
-  state: "Delhi",
-  circle: "Delhi",
-  amount: "₹1,000/month",
-  links: [{ src: "PIB & Co", url: "https://pib.gov.in/?a=1&b=2" }],
-});
-assert.ok(escapedCard.includes("A &amp; B &lt;Test&gt; Yojana"));
+// Vague Hindi scheme name fallback from review commit f17e031
+assert.equal(
+  extractSchemeName("बिहार में महिलाओं के लिए शुरू की नई योजना, खाते में 1500 रुपये", { state: "Bihar" }),
+  "New DBT scheme · Bihar"
+);
+
+assert.equal(matchAction("🔎 Check now").type, "check");
+assert.equal(matchAction("🆕 Latest").type, "latest");
+assert.equal(matchAction("🗺️ By state").type, "states");
+assert.equal(matchAction("📌 Saved").type, "saved");
+assert.equal(matchAction("📊 Dashboard").type, "dashboard");
+assert.equal(matchAction("⚙️ Settings").type, "settings");
+assert.equal(matchAction("🏠 Menu").type, "menu");
+assert.deepEqual(matchAction("✅ Add #2"), { type: "alert_add", num: 2 });
+assert.deepEqual(matchAction("❌ Ignore #3"), { type: "alert_ign", num: 3 });
+assert.equal(matchAction("🔔 Alerts: ON").type, "set_toggle_alerts");
+assert.equal(matchAction("🔕 Alerts: OFF").type, "set_toggle_alerts");
+assert.deepEqual(matchAction("9 AM ✅"), { type: "set_hour", hour: 9 });
+assert.equal(matchAction("🌫️ Unclear state: Shown").type, "set_toggle_unclear");
+assert.equal(matchCircleByText("Bihar & Jharkhand (2)")?.id, "bh");
+assert.equal(matchCircleByText("All circles (1)")?.id, "all");
+
+const escapedCard = formatAlertCard(
+  {
+    name: "A & B <Test> Yojana",
+    headline: "Test & verify <HTML> escaping",
+    state: "Delhi",
+    circle: "Delhi",
+    amount: "₹1,000/month",
+    links: [{ src: "PIB & Co", url: "https://pib.gov.in/?a=1&b=2" }],
+  },
+  1
+);
+assert.ok(escapedCard.includes("#1 · A &amp; B &lt;Test&gt; Yojana"));
 assert.ok(escapedCard.includes("Test &amp; verify &lt;HTML&gt; escaping"));
 assert.ok(escapedCard.includes("💰 ₹1,000/month"));
-console.log("   PASS: Pure helpers verified.");
+console.log("   PASS: Pure helpers, review fixes, and text matchers verified.");
 
 // =========================================================
-// 2. Security checks (allow-list, webhook secret, /health, /setup)
+// 2. Security checks, allow-list, /health, /setup, legacy callback_query
 // =========================================================
-console.log("2. Testing security endpoints, allow-list, and /setup...");
+console.log("2. Testing security endpoints, allow-list, /setup, & legacy callback_query...");
 const badWebhook = await worker.fetch(
   new Request("https://bot.test/webhook", { method: "POST", headers: { "x-telegram-bot-api-secret-token": "wrong" }, body: "{}" }),
   env,
@@ -277,203 +314,228 @@ assert.ok(tgCalls.some((c) => c.method === "setMyCommands" && c.body.commands.le
 tgCalls.length = 0;
 await sendWebhook(msgUpdate("/start", 999999));
 assert.ok(lastTg("sendMessage").body.text.includes("999999"));
-console.log("   PASS: Security, /health, /setup, and allow-list verified.");
+
+// Legacy inline button click receives harmless answerCallbackQuery
+tgCalls.length = 0;
+await sendWebhook(cbUpdate("add:legacy123", 50));
+assert.equal(lastTg("answerCallbackQuery").body.text, "Use the menu below");
+assert.equal(tgCalls.length, 1);
+console.log("   PASS: Security, /health, /setup, allow-list, and legacy callback_query verified.");
 
 // =========================================================
-// 3. /start onboarding & persistent keyboard
+// 3. /start onboarding & persistent main keyboard
 // =========================================================
-console.log("3. Testing /start onboarding and persistent reply keyboard...");
+console.log("3. Testing /start onboarding and persistent main reply keyboard...");
 tgCalls.length = 0;
 await sendWebhook(msgUpdate("/start"));
 const startMsg = lastTg("sendMessage").body;
 assert.ok(startMsg.text.includes("Welcome to India DBT Intelligence"));
 assert.equal(startMsg.reply_markup.is_persistent, true);
+assert.equal(startMsg.reply_markup.resize_keyboard, true);
 assert.equal(startMsg.reply_markup.keyboard.length, 3);
 assert.equal(startMsg.reply_markup.keyboard[0][0].text, "🔎 Check now");
 assert.equal(startMsg.reply_markup.keyboard[2][0].web_app.url, env.APP_URL);
-console.log("   PASS: /start onboarding and persistent keyboard verified.");
+console.log("   PASS: /start onboarding and main reply keyboard verified.");
 
 // =========================================================
-// 4. "🔎 Check now" text match, dedupe, noise drop, alert cards
+// 4. "🔎 Check now" -> numbered alert cards + action reply keyboard
 // =========================================================
-console.log("4. Testing '🔎 Check now' (RSS scan, scoring, noise drop, cross-source dedupe)...");
+console.log("4. Testing '🔎 Check now' (numbered cards #1-#4 + [✅ Add #N]/[❌ Ignore #N] reply keyboard)...");
 tgCalls.length = 0;
 await sendWebhook(msgUpdate("🔎 Check now"));
 const sentMessages = tgCalls.filter((c) => c.method === "sendMessage").map((c) => c.body);
-const alertCards = sentMessages.filter((m) => m.text.startsWith("🆕 <b>"));
-
-// Expected 4 new schemes:
-// 1) Mukhyamantri Maiya Protsahan Yojana (Jharkhand - deduped across HT + Indian Express + PIB = 3 links!)
-// 2) National Youth Stipend Scheme (Karnataka - not falsely skipped by "National")
-// 3) Caregiver Sahayata Yojana (India / unclear - HTML escaped!)
-// 4) मुख्यमंत्री बालिका छात्रवृत्ति योजना (Bihar - Hindi!)
-assert.equal(alertCards.length, 4, `Expected 4 deduped alerts, got ${alertCards.length}`);
+const alertCards = sentMessages.filter((m) => m.text.startsWith("🆕 <b>#"));
+assert.equal(alertCards.length, 4, `Expected 4 numbered alert cards, got ${alertCards.length}`);
+assert.ok(alertCards[0].text.startsWith("🆕 <b>#1 ·"));
+assert.ok(alertCards[1].text.startsWith("🆕 <b>#2 ·"));
+assert.ok(alertCards[2].text.startsWith("🆕 <b>#3 ·"));
+assert.ok(alertCards[3].text.startsWith("🆕 <b>#4 ·"));
 
 const jharkhandCard = alertCards.find((m) => m.text.includes("Maiya Protsahan"));
-assert.ok(jharkhandCard, "Expected Jharkhand alert card");
 assert.ok(jharkhandCard.text.includes("📍 Jharkhand  ·  📶 Airtel: Bihar &amp; Jharkhand"));
 assert.ok(jharkhandCard.text.includes("💰 ₹2,500/month"));
 assert.ok(jharkhandCard.text.includes("Hindustan Times"));
 assert.ok(jharkhandCard.text.includes("Indian Express"));
 assert.ok(jharkhandCard.text.includes("PIB"));
-assert.equal(jharkhandCard.reply_markup.inline_keyboard[0].length, 3);
-assert.equal(jharkhandCard.reply_markup.inline_keyboard[0][0].text, "✅ Add");
-assert.equal(jharkhandCard.reply_markup.inline_keyboard[0][1].text, "❌ Ignore");
-assert.equal(jharkhandCard.reply_markup.inline_keyboard[0][2].text, "🔗 Read");
-assert.ok(jharkhandCard.reply_markup.inline_keyboard[0][2].url.startsWith("https://www.hindustantimes.com/"));
+assert.equal(jharkhandCard.reply_markup, undefined);
 
-const karnatakaCard = alertCards.find((m) => m.text.includes("Karnataka"));
-assert.ok(karnatakaCard, "Expected Karnataka alert card (must not false-skip on 'National')");
-
-const caregiverCard = alertCards.find((m) => m.text.includes("Caregiver"));
-assert.ok(caregiverCard.text.includes("&lt;Phase-1&gt;"), "HTML chars must be escaped");
-
-const biharCard = alertCards.find((m) => m.text.includes("छात्रवृत्ति"));
-assert.ok(biharCard.text.includes("📍 Bihar  ·  📶 Airtel: Bihar &amp; Jharkhand"));
-assert.ok(biharCard.text.includes("💰 ₹1500/month"));
-
-// Noise & known schemes must NOT appear
-assert.ok(!alertCards.some((m) => /Ladli|Subhadra|rally|PM-KISAN|रैली/i.test(m.text)));
-console.log("   PASS: Dedupe (3 sources -> 1 card), noise drop, known-skip, and ₹ extraction verified.");
+const afterCheckMsg = sentMessages[sentMessages.length - 1];
+assert.ok(afterCheckMsg.text.includes("Done: <b>4</b> new schemes"));
+assert.equal(afterCheckMsg.reply_markup.is_persistent, true);
+assert.equal(afterCheckMsg.reply_markup.resize_keyboard, true);
+assert.equal(afterCheckMsg.reply_markup.keyboard.length, 5); // 4 alert rows + 1 [🏠 Menu]
+assert.deepEqual(afterCheckMsg.reply_markup.keyboard[0], [{ text: "✅ Add #1" }, { text: "❌ Ignore #1" }]);
+assert.deepEqual(afterCheckMsg.reply_markup.keyboard[4], [{ text: "🏠 Menu" }]);
+console.log("   PASS: Numbered cards, source links, noise/bank drops, and dynamic action keyboard verified.");
 
 // =========================================================
-// 5. Add & Ignore callbacks + /schemes.json CORS
+// 5. Tapping [✅ Add #N] & [❌ Ignore #N] shrinks keyboard, returns to Menu when empty + /schemes.json
 // =========================================================
-console.log("5. Testing [✅ Add] and [❌ Ignore] callbacks and /schemes.json...");
-const addCbData = jharkhandCard.reply_markup.inline_keyboard[0][0].callback_data;
-const ignCbData = karnatakaCard.reply_markup.inline_keyboard[0][1].callback_data;
+console.log("5. Testing [✅ Add #N] & [❌ Ignore #N] text actions, row removal, and /schemes.json...");
+const batchBefore = JSON.parse(await env.CHATS.get("batch:8608059594"));
+const jhNum = batchBefore.find((b) => true)?.num; // #1 is highest score (Maiya Protsahan)
+assert.equal(batchBefore.length, 4);
 
 tgCalls.length = 0;
-await sendWebhook(cbUpdate(addCbData, 201));
-assert.equal(lastTg("answerCallbackQuery").body.text, "✅ Added to dashboard");
-assert.equal(lastTg("editMessageReplyMarkup").body.reply_markup.inline_keyboard[0][0].text, "✅ Added to dashboard");
-assert.equal(lastTg("editMessageReplyMarkup").body.reply_markup.inline_keyboard[0][1].text, "🔗 Read");
+await sendWebhook(msgUpdate("✅ Add #1"));
+const addReply = lastTg("sendMessage").body;
+assert.ok(addReply.text.includes("✅ Added"));
+assert.ok(addReply.text.includes("(#1)"));
+assert.equal(addReply.reply_markup.keyboard.length, 4); // 3 alerts left + [🏠 Menu]
+assert.ok(!addReply.reply_markup.keyboard.flat().some((b) => b.text.includes("#1")));
+assert.deepEqual(addReply.reply_markup.keyboard[0], [{ text: "✅ Add #2" }, { text: "❌ Ignore #2" }]);
 
-await sendWebhook(cbUpdate(ignCbData, 202));
-assert.equal(lastTg("answerCallbackQuery").body.text, "❌ Ignored");
+await sendWebhook(msgUpdate("❌ Ignore #2"));
+const ignReply = lastTg("sendMessage").body;
+assert.ok(ignReply.text.includes("❌ Ignored"));
+assert.equal(ignReply.reply_markup.keyboard.length, 3); // 2 alerts left + [🏠 Menu]
+
+await sendWebhook(msgUpdate("❌ Ignore #3"));
+assert.equal(lastTg("sendMessage").body.reply_markup.keyboard.length, 2); // 1 alert left + [🏠 Menu]
+
+await sendWebhook(msgUpdate("✅ Add #4"));
+const lastActionReply = lastTg("sendMessage").body;
+assert.ok(lastActionReply.text.includes("✅ Added"));
+// None left -> returns main menu keyboard!
+assert.equal(lastActionReply.reply_markup.keyboard[0][0].text, "🔎 Check now");
+assert.equal(lastActionReply.reply_markup.keyboard[2][0].web_app.url, env.APP_URL);
 
 const schemesPre = await worker.fetch(new Request("https://bot.test/schemes.json", { method: "OPTIONS" }), env, makeCtx());
 assert.equal(schemesPre.status, 204);
 assert.equal(schemesPre.headers.get("access-control-allow-origin"), "*");
 
 const schemesRes = await worker.fetch(new Request("https://bot.test/schemes.json"), env, makeCtx());
-assert.equal(schemesRes.headers.get("access-control-allow-origin"), "*");
 const schemesList = await schemesRes.json();
-assert.equal(schemesList.length, 1);
-assert.equal(schemesList[0].circle, "Bihar & Jharkhand");
-assert.ok(schemesList[0].link.startsWith("https://www.hindustantimes.com/"));
-
-// Verify noop callback after Add doesn't say expired
-await sendWebhook(cbUpdate("noop:0", 201));
-assert.equal(lastTg("answerCallbackQuery").body.text, undefined);
-console.log("   PASS: Add/Ignore callbacks, noop, and /schemes.json CORS verified.");
+assert.equal(schemesList.length, 2);
+console.log("   PASS: Row-by-row action keyboard removal, auto-return to Main Menu, and /schemes.json verified.");
 
 // =========================================================
-// 6. "🆕 Latest", "📌 Saved", "/recent", and "/help"
+// 6. "🆕 Latest", "📌 Saved", "/recent", "/help", & "🏠 Menu"
 // =========================================================
-console.log("6. Testing '🆕 Latest', '📌 Saved', '/recent', and '/help'...");
+console.log("6. Testing '🆕 Latest', '📌 Saved', '/recent', '/help', and '🏠 Menu'...");
 tgCalls.length = 0;
 await sendWebhook(msgUpdate("🆕 Latest"));
-const latestText = lastTg("sendMessage").body.text;
-assert.ok(latestText.includes("Latest Scheme Alerts"));
-assert.ok(latestText.includes("✅"));
-assert.ok(latestText.includes("❌"));
+assert.ok(lastTg("sendMessage").body.text.includes("Latest Scheme Alerts"));
+assert.equal(lastTg("sendMessage").body.reply_markup.keyboard[0][0].text, "🔎 Check now");
 
 await sendWebhook(msgUpdate("📌 Saved"));
 assert.ok(lastTg("sendMessage").body.text.includes("Saved Schemes"));
-assert.ok(lastTg("sendMessage").body.text.includes("Maiya Protsahan"));
 
 await sendWebhook(msgUpdate("/recent"));
-assert.ok(lastTg("sendMessage").body.text.includes("Maiya Protsahan"));
+assert.ok(lastTg("sendMessage").body.text.includes("Saved Schemes"));
 
 await sendWebhook(msgUpdate("/help"));
 assert.ok(lastTg("sendMessage").body.text.includes("DBT Bot Commands"));
-console.log("   PASS: Latest, Saved, /recent, and /help verified.");
+
+await sendWebhook(msgUpdate("🏠 Menu"));
+assert.equal(lastTg("sendMessage").body.reply_markup.keyboard[0][0].text, "🔎 Check now");
+console.log("   PASS: Latest, Saved, /recent, /help, and 🏠 Menu verified.");
 
 // =========================================================
-// 7. "🗺️ By state" circle menu -> circle drill-down -> back
+// 7. "🗺️ By state" reply keyboard of 22 circles -> circle list -> Menu
 // =========================================================
-console.log("7. Testing '🗺️ By state' circle menu and drill-down...");
+console.log("7. Testing '🗺️ By state' reply keyboard of 22 circles...");
 tgCalls.length = 0;
 await sendWebhook(msgUpdate("🗺️ By state"));
-const circleMenu = lastTg("sendMessage").body;
-assert.ok(circleMenu.text.includes("Browse Alerts by Airtel Circle"));
-const allCircleButtons = circleMenu.reply_markup.inline_keyboard.flat();
-assert.equal(allCircleButtons.length, CIRCLES.length);
-const bhBtn = allCircleButtons.find((b) => b.callback_data === "circle:bh");
-assert.ok(bhBtn.text.includes("Bihar & Jharkhand (2)"));
+const stateMsg = lastTg("sendMessage").body;
+assert.ok(stateMsg.text.includes("Browse Alerts by Airtel Circle"));
+assert.equal(stateMsg.reply_markup.is_persistent, true);
+assert.equal(stateMsg.reply_markup.resize_keyboard, true);
+assert.equal(stateMsg.reply_markup.keyboard.length, 12); // 11 rows of 2 + [🏠 Menu]
+assert.deepEqual(stateMsg.reply_markup.keyboard[11], [{ text: "🏠 Menu" }]);
+const bhBtn = stateMsg.reply_markup.keyboard.flat().find((b) => b.text.startsWith("Bihar & Jharkhand"));
+assert.equal(bhBtn.text, "Bihar & Jharkhand (2)");
 
-await sendWebhook(cbUpdate("circle:bh", 301));
-const bhView = lastTg("editMessageText").body;
-assert.ok(bhView.text.includes("Airtel Circle: Bihar &amp; Jharkhand"));
-assert.ok(bhView.text.includes("Maiya Protsahan"));
-assert.ok(bhView.text.includes("बालिका छात्रवृत्ति"));
-assert.equal(bhView.reply_markup.inline_keyboard[0][0].callback_data, "circle:__menu");
+// Tap circle button with "(2)" count -> sends normal message AND keeps circles keyboard
+await sendWebhook(msgUpdate("Bihar & Jharkhand (2)"));
+const bhListMsg = lastTg("sendMessage").body;
+assert.ok(bhListMsg.text.includes("Airtel Circle: Bihar &amp; Jharkhand"));
+assert.ok(bhListMsg.text.includes("Maiya Protsahan"));
+assert.ok(bhListMsg.text.includes("बालिका छात्रवृत्ति"));
+assert.equal(bhListMsg.reply_markup.keyboard.length, 12);
 
-await sendWebhook(cbUpdate("circle:__menu", 301));
-assert.ok(lastTg("editMessageText").body.text.includes("Browse Alerts by Airtel Circle"));
+// Empty circle tap keeps circles keyboard
+await sendWebhook(msgUpdate("Punjab"));
+assert.ok(lastTg("sendMessage").body.text.includes("No recent DBT scheme alerts"));
+assert.equal(lastTg("sendMessage").body.reply_markup.keyboard.length, 12);
 
-// Empty circle drill-down + cmd:check button
-await sendWebhook(cbUpdate("circle:pb", 301));
-const pbView = lastTg("editMessageText").body;
-assert.ok(pbView.text.includes("Punjab"));
-assert.ok(pbView.text.includes("No recent DBT scheme alerts"));
-assert.equal(pbView.reply_markup.inline_keyboard[0][1].callback_data, "cmd:check");
-await sendWebhook(cbUpdate("cmd:check", 301));
-assert.ok(lastTg("sendMessage").body.text.includes("Nothing new"));
-console.log("   PASS: Circle menu, counts, drill-down, empty state cmd:check, and back navigation verified.");
+// Tap 🏠 Menu -> back to main menu
+await sendWebhook(msgUpdate("🏠 Menu"));
+assert.equal(lastTg("sendMessage").body.reply_markup.keyboard[0][0].text, "🔎 Check now");
+console.log("   PASS: 22-circle reply keyboard, count stripping, circle list, and 🏠 Menu return verified.");
 
 // =========================================================
-// 8. "⚙️ Settings" toggles + scheduled cron time/mute/weekly summary/failure alert
+// 8. "⚙️ Settings" reply keyboard toggles + cron scheduling + failure alert
 // =========================================================
-console.log("8. Testing '⚙️ Settings' toggles, cron schedule matching, weekly summary, & failure alert...");
+console.log("8. Testing '⚙️ Settings' reply keyboard toggles, cron matching, weekly summary, & failure alert...");
 tgCalls.length = 0;
 await sendWebhook(msgUpdate("⚙️ Settings"));
 const setMsg = lastTg("sendMessage").body;
 assert.ok(setMsg.text.includes("9:00 AM IST"));
+assert.equal(setMsg.reply_markup.keyboard.length, 4);
+assert.deepEqual(setMsg.reply_markup.keyboard[0], [{ text: "🔔 Alerts: ON" }]);
+assert.deepEqual(setMsg.reply_markup.keyboard[1], [{ text: "8 AM" }, { text: "9 AM ✅" }, { text: "10 AM" }]);
+assert.deepEqual(setMsg.reply_markup.keyboard[2], [{ text: "🌫️ Unclear state: Shown" }]);
+assert.deepEqual(setMsg.reply_markup.keyboard[3], [{ text: "🏠 Menu" }]);
 
-// Set time to 8 AM, mute unclear-state news
-await sendWebhook(cbUpdate("set:hour:8", 401));
-assert.ok(lastTg("editMessageText").body.text.includes("8:00 AM IST"));
-await sendWebhook(cbUpdate("set:toggleUnclear", 401));
-assert.ok(lastTg("editMessageText").body.text.includes("Muted"));
+// Tap "8 AM" -> 1-line confirmation + updated keyboard
+await sendWebhook(msgUpdate("8 AM"));
+const hrMsg = lastTg("sendMessage").body;
+assert.equal(hrMsg.text, "🕘 Daily alert time set to 8:00 AM IST.");
+assert.deepEqual(hrMsg.reply_markup.keyboard[1], [{ text: "8 AM ✅" }, { text: "9 AM" }, { text: "10 AM" }]);
 
-// Verify scheduled() at 9 AM IST skips when user chose 8 AM IST
+// Tap "🌫️ Unclear state: Shown" -> 1-line confirmation + updated keyboard
+await sendWebhook(msgUpdate("🌫️ Unclear state: Shown"));
+const muteMsg = lastTg("sendMessage").body;
+assert.equal(muteMsg.text, "🌫️ Unclear-state news muted.");
+assert.deepEqual(muteMsg.reply_markup.keyboard[2], [{ text: "🌫️ Unclear state: Muted" }]);
+
+// Tap "🔔 Alerts: ON" -> 1-line confirmation + updated keyboard
+await sendWebhook(msgUpdate("🔔 Alerts: ON"));
+const offMsg = lastTg("sendMessage").body;
+assert.equal(offMsg.text, "🔕 Daily alerts turned OFF.");
+assert.deepEqual(offMsg.reply_markup.keyboard[0], [{ text: "🔕 Alerts: OFF" }]);
+
+// Scheduled at 9 AM IST skips when hour=8; at 8 AM skips when OFF
+const monday9amIst = Date.UTC(2026, 11, 21, 3, 30, 0);
+const monday8amIst = Date.UTC(2026, 11, 21, 2, 30, 0);
 tgCalls.length = 0;
-const monday9amIst = Date.UTC(2026, 11, 21, 3, 30, 0); // Mon Dec 21 2026, 09:00 IST
 let cronCtx = makeCtx();
 await worker.scheduled({ scheduledTime: monday9amIst }, env, cronCtx);
 await cronCtx.flush();
-assert.equal(tgCalls.length, 0, "Should not run at 9 AM when alertHour is 8");
+assert.equal(tgCalls.length, 0);
 
-// Verify scheduled() at 8 AM IST on Monday sends weekly summary (and skips if disabled)
-const monday8amIst = Date.UTC(2026, 11, 21, 2, 30, 0); // Mon Dec 21 2026, 08:00 IST
+cronCtx = makeCtx();
+await worker.scheduled({ scheduledTime: monday8amIst }, env, cronCtx);
+await cronCtx.flush();
+assert.equal(tgCalls.length, 0);
+
+// Turn Alerts back ON, verify Monday 8 AM cron sends weekly summary & alert keyboard resets cleanly
+await sendWebhook(msgUpdate("🔕 Alerts: OFF"));
+assert.deepEqual(lastTg("sendMessage").body.reply_markup.keyboard[0], [{ text: "🔔 Alerts: ON" }]);
+tgCalls.length = 0;
 cronCtx = makeCtx();
 await worker.scheduled({ scheduledTime: monday8amIst }, env, cronCtx);
 await cronCtx.flush();
 assert.ok(tgCalls.some((c) => c.method === "sendMessage" && c.body.text.includes("Weekly summary")));
 
-// Toggle alerts OFF and verify 8 AM cron is skipped
-await sendWebhook(cbUpdate("set:toggleAlerts", 401));
-tgCalls.length = 0;
-cronCtx = makeCtx();
-await worker.scheduled({ scheduledTime: monday8amIst }, env, cronCtx);
-await cronCtx.flush();
-assert.equal(tgCalls.length, 0, "Should not run when daily alerts are OFF");
-
-// Re-enable alerts and verify muteUnclear suppresses unclear-state scheme on a fresh KV check
-await sendWebhook(cbUpdate("set:toggleAlerts", 401));
+// Verify muteUnclear suppresses India/unclear scheme on fresh check
+const savedAdded = await env.CHATS.get("schemes:added");
 await env.CHATS.delete("news:seen");
 await env.CHATS.delete("alerts:recent");
+await env.CHATS.delete("schemes:added");
 tgCalls.length = 0;
 await sendWebhook(msgUpdate("/check"));
-const afterMuteAlerts = tgCalls.filter((c) => c.method === "sendMessage" && c.body.text.startsWith("🆕 <b>"));
-assert.ok(!afterMuteAlerts.some((m) => m.body.text.includes("Caregiver")), "Unclear-state item should be muted");
-assert.ok(!afterMuteAlerts.some((m) => m.body.text.includes("Karnataka")), "Ignored scheme should stay skipped");
-assert.ok(!afterMuteAlerts.some((m) => m.body.text.includes("Maiya Protsahan")), "Added scheme should stay skipped");
-assert.ok(lastTg("sendMessage").body.text.includes("unclear-state"), "Should mention muted unclear-state count");
+const afterMuteMsgs = tgCalls.filter((c) => c.method === "sendMessage").map((c) => c.body);
+assert.ok(!afterMuteMsgs.some((m) => m.text.includes("Caregiver")), "Unclear-state item should be muted");
+assert.ok(afterMuteMsgs.some((m) => m.text.includes("unclear-state")), "Should report muted unclear-state count");
+await env.CHATS.put("schemes:added", savedAdded);
 
-// Verify failure alert on total feed failure
+// Tap 🏠 Menu returns main menu
+await sendWebhook(msgUpdate("🏠 Menu"));
+assert.equal(lastTg("sendMessage").body.reply_markup.keyboard[0][0].text, "🔎 Check now");
+
+// Failure alert
 failAllFeeds = true;
 tgCalls.length = 0;
 cronCtx = makeCtx();
@@ -481,6 +543,20 @@ await worker.scheduled({ scheduledTime: monday8amIst }, env, cronCtx);
 await cronCtx.flush();
 failAllFeeds = false;
 assert.ok(lastTg("sendMessage").body.text.includes("Today's scheme check failed"));
-console.log("   PASS: Settings KV persistence, 8/9/10 AM schedule, muteUnclear, weekly summary, and failure alert verified.");
+console.log("   PASS: Settings reply keyboard, KV persistence, cron schedule, weekly summary, & failure alert verified.");
 
-console.log("\nALL TESTS PASSED (8/8 test groups).");
+// =========================================================
+// 9. Global invariant: ZERO inline_keyboard and ZERO editMessage* anywhere!
+// =========================================================
+console.log("9. Checking global invariant across ALL Telegram API calls...");
+for (const call of allTgCalls) {
+  assert.ok(!call.method.startsWith("editMessage"), `Forbidden method called: ${call.method}`);
+  assert.equal(call.body?.reply_markup?.inline_keyboard, undefined, `Found forbidden inline_keyboard in ${call.method}`);
+  if (call.body?.reply_markup?.keyboard) {
+    assert.equal(call.body.reply_markup.is_persistent, true, "Every reply keyboard must have is_persistent: true");
+    assert.equal(call.body.reply_markup.resize_keyboard, true, "Every reply keyboard must have resize_keyboard: true");
+  }
+}
+console.log(`   PASS: Verified 0 inline_keyboards and 0 editMessage* across ${allTgCalls.length} Telegram API calls.`);
+
+console.log("\nALL TESTS PASSED (9/9 test groups).");

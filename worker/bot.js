@@ -381,25 +381,76 @@ function isKnownScheme(title, name, knownPairs, addedList, ignoredList, headline
   return false;
 }
 
+function replyKeyboard(rows, placeholder = "Choose an option below…") {
+  return {
+    keyboard: rows,
+    resize_keyboard: true,
+    is_persistent: true,
+    input_field_placeholder: placeholder,
+  };
+}
+
 function mainKeyboard(appUrl) {
   const dashBtn = appUrl
     ? { text: "📊 Dashboard", web_app: { url: appUrl } }
     : { text: "📊 Dashboard" };
-  return {
-    keyboard: [
+  return replyKeyboard(
+    [
       [{ text: "🔎 Check now" }, { text: "🆕 Latest" }],
       [{ text: "🗺️ By state" }, { text: "📌 Saved" }],
       [dashBtn, { text: "⚙️ Settings" }],
     ],
-    resize_keyboard: true,
-    is_persistent: true,
-    input_field_placeholder: "Tap a menu button or send /check, /recent, /help…",
-  };
+    "Tap a menu button or send /check, /recent, /help…"
+  );
 }
 
-function formatAlertCard(g) {
+function alertActionKeyboard(batch) {
+  const rows = batch.slice(0, 10).map((b) => [
+    { text: `✅ Add #${b.num}` },
+    { text: `❌ Ignore #${b.num}` },
+  ]);
+  rows.push([{ text: "🏠 Menu" }]);
+  return replyKeyboard(rows, "Tap ✅ Add #N, ❌ Ignore #N, or 🏠 Menu");
+}
+
+function circlesKeyboard(recentAlerts) {
+  const counts = {};
+  for (const a of recentAlerts) {
+    const cid = a.circleId || "all";
+    counts[cid] = (counts[cid] || 0) + 1;
+  }
+  const rows = [];
+  for (let i = 0; i < CIRCLES.length; i += 2) {
+    rows.push(
+      CIRCLES.slice(i, i + 2).map((c) => ({
+        text: counts[c.id] ? `${c.label} (${counts[c.id]})` : c.label,
+      }))
+    );
+  }
+  rows.push([{ text: "🏠 Menu" }]);
+  return replyKeyboard(rows, "Tap an Airtel circle or 🏠 Menu");
+}
+
+function settingsKeyboard(s) {
+  return replyKeyboard(
+    [
+      [{ text: s.alertsEnabled ? "🔔 Alerts: ON" : "🔕 Alerts: OFF" }],
+      [
+        { text: s.alertHour === 8 ? "8 AM ✅" : "8 AM" },
+        { text: s.alertHour === 9 ? "9 AM ✅" : "9 AM" },
+        { text: s.alertHour === 10 ? "10 AM ✅" : "10 AM" },
+      ],
+      [{ text: s.muteUnclear ? "🌫️ Unclear state: Muted" : "🌫️ Unclear state: Shown" }],
+      [{ text: "🏠 Menu" }],
+    ],
+    "Tap a setting to update or 🏠 Menu"
+  );
+}
+
+function formatAlertCard(g, num) {
+  const prefix = num ? `#${num} · ` : "";
   const lines = [
-    `🆕 <b>${esc(g.name)}</b>`,
+    `🆕 <b>${prefix}${esc(g.name)}</b>`,
     `${esc(g.headline)}`,
     "",
     `📍 ${esc(g.state)}  ·  📶 Airtel: ${esc(g.circle)}`,
@@ -409,18 +460,6 @@ function formatAlertCard(g) {
     lines.push(`📰 ${g.links.map((l) => `<a href="${esc(l.url)}">${esc(l.src)}</a>`).join(" · ")}`);
   }
   return lines.join("\n");
-}
-
-function alertButtons(id, item, statusNote = null) {
-  const readUrl = item.links?.[0]?.url;
-  const row = statusNote
-    ? [{ text: statusNote, callback_data: "noop:0" }]
-    : [
-        { text: "✅ Add", callback_data: `add:${id}` },
-        { text: "❌ Ignore", callback_data: `ign:${id}` },
-      ];
-  if (readUrl) row.push({ text: "🔗 Read", url: readUrl });
-  return { inline_keyboard: [row] };
 }
 
 async function getSettings(env, chatId) {
@@ -438,75 +477,26 @@ async function getSettings(env, chatId) {
   }
 }
 
-function formatSettingsView(s) {
-  const timeLabel = `${s.alertHour}:00 AM IST`;
-  const text = [
+function formatSettingsText(s) {
+  return [
     "⚙️ <b>Bot Settings</b>",
     "",
     `• <b>Daily alerts:</b> ${s.alertsEnabled ? "🔔 ON (daily scan)" : "🔕 OFF (paused)"}`,
-    `• <b>Alert time:</b> 🕘 ${timeLabel}`,
-    `• <b>Unclear-state news:</b> ${s.muteUnclear ? "🔇 Muted (India / unclear skipped)" : "🔊 Shown"}`,
+    `• <b>Alert time:</b> 🕘 ${s.alertHour}:00 AM IST`,
+    `• <b>Unclear-state news:</b> ${s.muteUnclear ? "🌫️ Muted (India / unclear skipped)" : "🔊 Shown"}`,
     "",
-    "<i>Tap any button below to update your preferences:</i>",
+    "Use the keyboard below to update any option or tap <b>🏠 Menu</b>.",
   ].join("\n");
-
-  const reply_markup = {
-    inline_keyboard: [
-      [{
-        text: s.alertsEnabled ? "🔔 Daily alerts: ON" : "🔕 Daily alerts: OFF",
-        callback_data: "set:toggleAlerts",
-      }],
-      [
-        { text: s.alertHour === 8 ? "✅ 8 AM" : "8 AM", callback_data: "set:hour:8" },
-        { text: s.alertHour === 9 ? "✅ 9 AM" : "9 AM", callback_data: "set:hour:9" },
-        { text: s.alertHour === 10 ? "✅ 10 AM" : "10 AM", callback_data: "set:hour:10" },
-      ],
-      [{
-        text: s.muteUnclear ? "🔇 Unclear state: MUTED" : "🔊 Unclear state: SHOWN",
-        callback_data: "set:toggleUnclear",
-      }],
-    ],
-  };
-  return { text, reply_markup };
 }
 
-function formatCirclesMenu(recentAlerts) {
-  const counts = {};
-  for (const a of recentAlerts) {
-    const cid = a.circleId || "all";
-    counts[cid] = (counts[cid] || 0) + 1;
-  }
-  const rows = [];
-  for (let i = 0; i < CIRCLES.length; i += 2) {
-    const pair = CIRCLES.slice(i, i + 2).map((c) => ({
-      text: counts[c.id] ? `${c.label} (${counts[c.id]})` : c.label,
-      callback_data: `circle:${c.id}`,
-    }));
-    rows.push(pair);
-  }
-  const text =
-    "🗺️ <b>Browse Alerts by Airtel Circle</b>\n\n" +
-    "Pick a telecom circle to see recent DBT scheme alerts detected there" +
-    (recentAlerts.length ? ` (${recentAlerts.length} recent tracked):` : ":");
-  return { text, reply_markup: { inline_keyboard: rows } };
-}
-
-function formatCircleAlerts(circleId, recentAlerts) {
+function formatCircleAlertsText(circleId, recentAlerts) {
   const c = CIRCLE_BY_ID[circleId] || { id: circleId, label: circleId };
   const matches = recentAlerts
     .filter((a) => (a.circleId || "all") === circleId)
     .slice(-10)
     .reverse();
   if (!matches.length) {
-    return {
-      text: `📶 <b>Airtel Circle: ${esc(c.label)}</b>\n\nNo recent DBT scheme alerts recorded for this circle yet.`,
-      reply_markup: {
-        inline_keyboard: [[
-          { text: "⬅️ All circles", callback_data: "circle:__menu" },
-          { text: "🔎 Check now", callback_data: "cmd:check" },
-        ]],
-      },
-    };
+    return `📶 <b>Airtel Circle: ${esc(c.label)}</b>\n\nNo recent DBT scheme alerts recorded for this circle yet. Pick another circle below or tap <b>🏠 Menu</b>.`;
   }
   const badge = (st) => (st === "added" ? "✅" : st === "ignored" ? "❌" : "🆕");
   const lines = matches.map((a) => {
@@ -515,12 +505,7 @@ function formatCircleAlerts(circleId, recentAlerts) {
     const meta = [esc(a.state), a.amount ? esc(a.amount) : null, a.date].filter(Boolean).join(" · ");
     return `${badge(a.status)} ${title}\n    ${meta}`;
   });
-  return {
-    text: `📶 <b>Airtel Circle: ${esc(c.label)}</b> (${matches.length} recent)\n\n${lines.join("\n\n")}`,
-    reply_markup: {
-      inline_keyboard: [[{ text: "⬅️ All circles", callback_data: "circle:__menu" }]],
-    },
-  };
+  return `📶 <b>Airtel Circle: ${esc(c.label)}</b> (${matches.length} recent)\n\n${lines.join("\n\n")}`;
 }
 
 function formatLatestList(recentAlerts) {
@@ -543,7 +528,7 @@ function formatLatestList(recentAlerts) {
 function formatSavedList(added) {
   const list = added.slice(-10).reverse();
   if (!list.length) {
-    return "📌 <b>Saved Schemes</b>\n\nYou haven't added any schemes yet. Tap <b>✅ Add</b> on an alert card to send it to your dashboard.";
+    return "📌 <b>Saved Schemes</b>\n\nYou haven't added any schemes yet. Run <b>🔎 Check now</b> and tap <b>✅ Add #N</b> on an alert.";
   }
   const lines = list.map((s) => {
     const meta = [esc(s.state), `📶 ${esc(s.circle)}`, s.amount ? esc(s.amount) : null, s.date]
@@ -560,8 +545,8 @@ function welcomeText() {
     "",
     "I monitor Indian news (Bing News English + Hindi + PIB) for newly launched <b>DBT cash schemes</b> — women, farmers, pensions, and students — and tag each alert with its state and <b>Airtel circle</b>.",
     "",
-    "• <b>✅ Add</b> sends a scheme to your live DBT dashboard",
-    "• <b>❌ Ignore</b> mutes it so it won't alert again",
+    "• <b>✅ Add #N</b> sends a scheme to your live DBT dashboard",
+    "• <b>❌ Ignore #N</b> mutes it so it won't alert again",
     "• <b>🗺️ By state</b> filters recent alerts by Airtel circle",
     "• <b>⚙️ Settings</b> controls daily timing (8 / 9 / 10 AM) &amp; filters",
     "",
@@ -598,7 +583,7 @@ export default {
         }
         if (!dueChats.length) return;
 
-        await checkNews(env, { targetChats: dueChats, settingsByChat });
+        await checkNews(env, { targetChats: dueChats, settingsByChat, isScheduled: true });
 
         if (now.day === 1) {
           for (const c of dueChats) {
@@ -686,8 +671,17 @@ export default {
       return new Response("forbidden", { status: 403 });
     }
     const update = await req.json();
-    if (update.callback_query) ctx.waitUntil(onButton(update.callback_query, env));
-    else if (update.message) ctx.waitUntil(onMessage(update.message, env));
+    if (update.callback_query) {
+      // Harmless answer for any legacy inline buttons in older messages.
+      ctx.waitUntil(
+        tg(env, "answerCallbackQuery", {
+          callback_query_id: update.callback_query.id,
+          text: "Use the menu below",
+        })
+      );
+    } else if (update.message) {
+      ctx.waitUntil(onMessage(update.message, env));
+    }
     return new Response("ok");
   },
 };
@@ -703,20 +697,46 @@ async function tg(env, method, body) {
   return r;
 }
 
+function matchCircleByText(rawText) {
+  const cleaned = String(rawText || "")
+    .trim()
+    .replace(/\s*\(\d+\)\s*$/, "")
+    .trim()
+    .toLowerCase();
+  if (!cleaned) return null;
+  return CIRCLES.find((c) => c.label.toLowerCase() === cleaned) || null;
+}
+
 function matchAction(rawText) {
   const t = String(rawText || "").trim();
   const cmd = t.split(/[\s@]/)[0].toLowerCase();
   const low = t.toLowerCase();
 
-  if (cmd === "/start") return "start";
-  if (cmd === "/help") return "help";
-  if (cmd === "/check" || /check\s*now/.test(low)) return "check";
-  if (cmd === "/latest" || /\blatest\b/.test(low)) return "latest";
-  if (cmd === "/states" || cmd === "/circles" || /by\s*state/.test(low)) return "states";
-  if (cmd === "/recent" || cmd === "/saved" || /\bsaved\b/.test(low)) return "saved";
-  if (cmd === "/settings" || /\bsettings\b/.test(low)) return "settings";
-  if (/dashboard/.test(low)) return "dashboard";
-  return "unknown";
+  if (cmd === "/start") return { type: "start" };
+  if (cmd === "/help") return { type: "help" };
+  if (cmd === "/menu" || /^(?:🏠\s*)?menu$/i.test(t)) return { type: "menu" };
+
+  let m = t.match(/^(?:✅\s*)?add\s*#?(\d+)\b/i);
+  if (m) return { type: "alert_add", num: Number(m[1]) };
+  m = t.match(/^(?:❌\s*)?ignore\s*#?(\d+)\b/i);
+  if (m) return { type: "alert_ign", num: Number(m[1]) };
+
+  if (/^(?:🔔|🔕)?\s*alerts\s*:\s*(?:on|off)$/i.test(t)) return { type: "set_toggle_alerts" };
+  m = t.match(/^(8|9|10)\s*am(?:\s*✅)?$/i);
+  if (m) return { type: "set_hour", hour: Number(m[1]) };
+  if (/^(?:🌫️|🔊|🔇)?\s*unclear\s*state(?:\s*:\s*(?:shown|muted))?$/i.test(t)) return { type: "set_toggle_unclear" };
+
+  if (cmd === "/check" || /check\s*now/.test(low)) return { type: "check" };
+  if (cmd === "/latest" || /\blatest\b/.test(low)) return { type: "latest" };
+  if (cmd === "/states" || cmd === "/circles" || /by\s*state/.test(low)) return { type: "states" };
+  if (cmd === "/recent" || cmd === "/saved" || /\bsaved\b/.test(low)) return { type: "saved" };
+  if (cmd === "/settings" || /\bsettings\b/.test(low)) return { type: "settings" };
+  if (/dashboard/.test(low)) return { type: "dashboard" };
+
+  const circle = matchCircleByText(t);
+  if (circle) return { type: "circle", circle };
+
+  return { type: "unknown" };
 }
 
 async function onMessage(msg, env) {
@@ -740,46 +760,141 @@ async function onMessage(msg, env) {
     });
   }
 
-  const action = matchAction(msg.text);
-  if (action === "start") {
+  const act = matchAction(msg.text);
+
+  if (act.type === "start") {
     return send(welcomeText(), { reply_markup: mainKeyboard(env.APP_URL) });
   }
-  if (action === "help") {
+  if (act.type === "menu") {
+    return send("🏠 <b>Main menu</b> — choose an option below.", {
+      reply_markup: mainKeyboard(env.APP_URL),
+    });
+  }
+  if (act.type === "help") {
     return send(helpText(), { reply_markup: mainKeyboard(env.APP_URL) });
   }
-  if (action === "check") {
+
+  if (act.type === "check") {
     await send("🔎 Checking Bing News (EN + HI) &amp; PIB for new DBT schemes…");
     const settings = await getSettings(env, chat_id);
-    const { sent, muted } = await checkNews(env, {
+    const { sent, muted, batch } = await checkNews(env, {
       onlyChat: chat_id,
       settingsByChat: { [chat_id]: settings },
     });
     if (sent === 0) {
       const note = muted ? ` (${muted} unclear-state item${muted > 1 ? "s" : ""} muted per ⚙️ Settings.)` : "";
-      return send(`✅ Nothing new since the last check.${note}`);
+      return send(`✅ Nothing new since the last check.${note}`, {
+        reply_markup: mainKeyboard(env.APP_URL),
+      });
     }
     const mutedNote = muted ? ` · ${muted} unclear-state muted` : "";
-    return send(`✅ Done: <b>${sent}</b> new scheme${sent > 1 ? "s" : ""} sent above${mutedNote}.`);
+    return send(
+      `✅ Done: <b>${sent}</b> new scheme${sent > 1 ? "s" : ""} above${mutedNote}. Tap an action below:`,
+      { reply_markup: alertActionKeyboard(batch) }
+    );
   }
-  if (action === "latest") {
+
+  if (act.type === "alert_add" || act.type === "alert_ign") {
+    const batch = JSON.parse((await env.CHATS.get(`batch:${chat_id}`)) || "[]");
+    const entry = batch.find((b) => b.num === act.num);
+    if (!entry) {
+      return send(`⚠️ Alert #${act.num} is not in the active list.`, {
+        reply_markup: batch.length ? alertActionKeyboard(batch) : mainKeyboard(env.APP_URL),
+      });
+    }
+    const item = JSON.parse((await env.CHATS.get(`pending:${entry.id}`)) || "null");
+    const remaining = batch.filter((b) => b.num !== act.num);
+    await env.CHATS.put(`batch:${chat_id}`, JSON.stringify(remaining));
+    const nextMarkup = remaining.length ? alertActionKeyboard(remaining) : mainKeyboard(env.APP_URL);
+
+    if (!item) {
+      return send(`⚠️ Alert #${act.num} has expired.`, { reply_markup: nextMarkup });
+    }
+
     const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
-    return send(formatLatestList(recent));
+    const idx = recent.findIndex((a) => a.id === entry.id);
+    let replyText;
+
+    if (act.type === "alert_add") {
+      const added = JSON.parse((await env.CHATS.get("schemes:added")) || "[]");
+      if (!added.some((s) => s.id === entry.id)) {
+        added.push({
+          id: entry.id,
+          name: item.name,
+          state: item.state,
+          circle: item.circle,
+          link: item.links?.[0]?.url || "",
+          headline: item.headline,
+          amount: item.amount || null,
+          date: istNowInfo().date,
+        });
+      }
+      await env.CHATS.put("schemes:added", JSON.stringify(added));
+      if (idx !== -1) recent[idx].status = "added";
+      replyText = `✅ Added <b>${esc(item.name)}</b> (#${act.num}) to dashboard.`;
+    } else {
+      const ignored = JSON.parse((await env.CHATS.get("schemes:ignored")) || "[]");
+      ignored.push({ name: item.name, headlineKey: item.headlineKey || "" });
+      await env.CHATS.put("schemes:ignored", JSON.stringify(ignored.slice(-500)));
+      if (idx !== -1) recent[idx].status = "ignored";
+      replyText = `❌ Ignored <b>${esc(item.name)}</b> (#${act.num}) — won't alert about this again.`;
+    }
+
+    if (idx !== -1) await env.CHATS.put("alerts:recent", JSON.stringify(recent.slice(-100)));
+    await env.CHATS.delete(`pending:${entry.id}`);
+    return send(replyText, { reply_markup: nextMarkup });
   }
-  if (action === "states") {
+
+  if (act.type === "latest") {
     const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
-    const { text, reply_markup } = formatCirclesMenu(recent);
-    return send(text, { reply_markup });
+    return send(formatLatestList(recent), { reply_markup: mainKeyboard(env.APP_URL) });
   }
-  if (action === "saved") {
+
+  if (act.type === "states") {
+    const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
+    return send(
+      `🗺️ <b>Browse Alerts by Airtel Circle</b>\n\nPick a circle from the keyboard below${recent.length ? ` (${recent.length} recent tracked)` : ""}:`,
+      { reply_markup: circlesKeyboard(recent) }
+    );
+  }
+
+  if (act.type === "circle") {
+    const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
+    return send(formatCircleAlertsText(act.circle.id, recent), {
+      reply_markup: circlesKeyboard(recent),
+    });
+  }
+
+  if (act.type === "saved") {
     const added = JSON.parse((await env.CHATS.get("schemes:added")) || "[]");
-    return send(formatSavedList(added));
+    return send(formatSavedList(added), { reply_markup: mainKeyboard(env.APP_URL) });
   }
-  if (action === "settings") {
+
+  if (act.type === "settings") {
     const s = await getSettings(env, chat_id);
-    const { text, reply_markup } = formatSettingsView(s);
-    return send(text, { reply_markup });
+    return send(formatSettingsText(s), { reply_markup: settingsKeyboard(s) });
   }
-  if (action === "dashboard") {
+
+  if (act.type === "set_toggle_alerts" || act.type === "set_hour" || act.type === "set_toggle_unclear") {
+    const current = await getSettings(env, chat_id);
+    let confirmation;
+    if (act.type === "set_toggle_alerts") {
+      current.alertsEnabled = !current.alertsEnabled;
+      confirmation = current.alertsEnabled ? "🔔 Daily alerts turned ON." : "🔕 Daily alerts turned OFF.";
+    } else if (act.type === "set_hour") {
+      current.alertHour = act.hour;
+      confirmation = `🕘 Daily alert time set to ${act.hour}:00 AM IST.`;
+    } else {
+      current.muteUnclear = !current.muteUnclear;
+      confirmation = current.muteUnclear
+        ? "🌫️ Unclear-state news muted."
+        : "🌫️ Unclear-state news shown.";
+    }
+    await env.CHATS.put(`settings:${chat_id}`, JSON.stringify(current));
+    return send(confirmation, { reply_markup: settingsKeyboard(current) });
+  }
+
+  if (act.type === "dashboard") {
     return send(
       env.APP_URL
         ? `📊 Open the live DBT dashboard here: <a href="${esc(env.APP_URL)}">India DBT Intelligence</a>`
@@ -787,129 +902,8 @@ async function onMessage(msg, env) {
       { reply_markup: mainKeyboard(env.APP_URL) }
     );
   }
+
   return send(helpText(), { reply_markup: mainKeyboard(env.APP_URL) });
-}
-
-async function onButton(cb, env) {
-  const data = String(cb.data || "");
-  if (!allowedIds(env).includes(String(cb.from?.id))) {
-    return tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Private bot." });
-  }
-
-  const chat_id = cb.message?.chat?.id;
-  const message_id = cb.message?.message_id;
-
-  if (data.startsWith("noop:")) {
-    return tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
-  }
-
-  if (data === "cmd:check") {
-    await tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "🔎 Scanning news…" });
-    const settings = await getSettings(env, chat_id);
-    const { sent } = await checkNews(env, {
-      onlyChat: chat_id,
-      settingsByChat: { [chat_id]: settings },
-    });
-    return tg(env, "sendMessage", {
-      chat_id,
-      text: sent === 0 ? "✅ Nothing new since the last check." : `✅ Done: <b>${sent}</b> new scheme${sent > 1 ? "s" : ""} above.`,
-      parse_mode: "HTML",
-    });
-  }
-
-  if (data.startsWith("circle:")) {
-    const circleId = data.slice("circle:".length);
-    const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
-    const view = circleId === "__menu" ? formatCirclesMenu(recent) : formatCircleAlerts(circleId, recent);
-    await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
-    return tg(env, "editMessageText", {
-      chat_id,
-      message_id,
-      text: view.text,
-      parse_mode: "HTML",
-      disable_web_page_preview: true,
-      reply_markup: view.reply_markup,
-    });
-  }
-
-  if (data.startsWith("set:")) {
-    const current = await getSettings(env, chat_id);
-    let toast = "Settings updated";
-    if (data === "set:toggleAlerts") {
-      current.alertsEnabled = !current.alertsEnabled;
-      toast = current.alertsEnabled ? "🔔 Daily alerts turned ON" : "🔕 Daily alerts turned OFF";
-    } else if (data.startsWith("set:hour:")) {
-      const hr = Number(data.split(":")[2]);
-      if ([8, 9, 10].includes(hr)) {
-        current.alertHour = hr;
-        toast = `🕘 Alert time set to ${hr}:00 AM IST`;
-      }
-    } else if (data === "set:toggleUnclear") {
-      current.muteUnclear = !current.muteUnclear;
-      toast = current.muteUnclear ? "🔇 Unclear-state news muted" : "🔊 Unclear-state news shown";
-    }
-    await env.CHATS.put(`settings:${chat_id}`, JSON.stringify(current));
-    const view = formatSettingsView(current);
-    await tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: toast });
-    return tg(env, "editMessageText", {
-      chat_id,
-      message_id,
-      text: view.text,
-      parse_mode: "HTML",
-      reply_markup: view.reply_markup,
-    });
-  }
-
-  const [action, id] = data.split(":");
-  if (action !== "add" && action !== "ign") {
-    return tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Unknown action." });
-  }
-
-  const item = JSON.parse((await env.CHATS.get(`pending:${id}`)) || "null");
-  if (!item) {
-    return tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "This alert has expired." });
-  }
-
-  let note;
-  const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
-  const idx = recent.findIndex((a) => a.id === id);
-
-  if (action === "add") {
-    const added = JSON.parse((await env.CHATS.get("schemes:added")) || "[]");
-    if (!added.some((s) => s.id === id)) {
-      added.push({
-        id,
-        name: item.name,
-        state: item.state,
-        circle: item.circle,
-        link: item.links?.[0]?.url || "",
-        headline: item.headline,
-        amount: item.amount || null,
-        date: istNowInfo().date,
-      });
-    }
-    await env.CHATS.put("schemes:added", JSON.stringify(added));
-    if (idx !== -1) recent[idx].status = "added";
-    note = "✅ Added to dashboard";
-  } else {
-    const ignored = JSON.parse((await env.CHATS.get("schemes:ignored")) || "[]");
-    ignored.push({
-      name: item.name,
-      headlineKey: item.headlineKey || "",
-    });
-    await env.CHATS.put("schemes:ignored", JSON.stringify(ignored.slice(-500)));
-    if (idx !== -1) recent[idx].status = "ignored";
-    note = "❌ Ignored";
-  }
-
-  if (idx !== -1) await env.CHATS.put("alerts:recent", JSON.stringify(recent.slice(-100)));
-  await env.CHATS.delete(`pending:${id}`);
-  await tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: note });
-  return tg(env, "editMessageReplyMarkup", {
-    chat_id,
-    message_id,
-    reply_markup: alertButtons(id, item, note),
-  });
 }
 
 async function checkNews(env, opts = {}) {
@@ -981,7 +975,6 @@ async function checkNews(env, opts = {}) {
 
   await env.CHATS.put("news:seen", JSON.stringify([...seen].slice(-5000)));
 
-  // Dedupe & merge same story across sources, prioritizing higher-scoring / richer headlines.
   candidates.sort((a, b) => b.score - a.score + (b.amount ? 1 : 0) - (a.amount ? 1 : 0));
   const groups = [];
   for (const cand of candidates) {
@@ -999,7 +992,6 @@ async function checkNews(env, opts = {}) {
         }
       }
     } else {
-      // Also skip if already present in recent alerts (same story across days/sources).
       const alreadyRecent = recent.some((r) =>
         isSameStory(
           {
@@ -1018,6 +1010,7 @@ async function checkNews(env, opts = {}) {
 
   const list = groups.slice(0, 10);
   const today = istNowInfo().date;
+  const chatBatches = Object.fromEntries(chats.map((c) => [c, []]));
   let sentCount = 0;
   let mutedCount = 0;
 
@@ -1060,15 +1053,14 @@ async function checkNews(env, opts = {}) {
       status: "pending",
     });
 
-    const text = formatAlertCard(record);
-    const reply_markup = alertButtons(id, record);
     for (const c of deliveredChats) {
+      const num = chatBatches[c].length + 1;
+      chatBatches[c].push({ num, id });
       await tg(env, "sendMessage", {
         chat_id: c,
-        text,
+        text: formatAlertCard(record, num),
         parse_mode: "HTML",
         disable_web_page_preview: true,
-        reply_markup,
       });
     }
     sentCount++;
@@ -1078,9 +1070,29 @@ async function checkNews(env, opts = {}) {
     await env.CHATS.put("alerts:recent", JSON.stringify(recent.slice(-100)));
   }
 
-  return typeof opts === "string" || typeof opts === "number"
-    ? sentCount
-    : { sent: sentCount, muted: mutedCount, totalFound: list.length };
+  for (const c of chats) {
+    if (chatBatches[c].length > 0) {
+      await env.CHATS.put(`batch:${c}`, JSON.stringify(chatBatches[c]));
+      if (opts.isScheduled) {
+        await tg(env, "sendMessage", {
+          chat_id: c,
+          text: `📬 <b>Daily scan:</b> ${chatBatches[c].length} new scheme${chatBatches[c].length > 1 ? "s" : ""} above. Tap an action below:`,
+          parse_mode: "HTML",
+          reply_markup: alertActionKeyboard(chatBatches[c]),
+        });
+      }
+    } else if (!opts.isScheduled) {
+      await env.CHATS.put(`batch:${c}`, "[]");
+    }
+  }
+
+  if (typeof opts === "string" || typeof opts === "number") return sentCount;
+  return {
+    sent: sentCount,
+    muted: mutedCount,
+    totalFound: list.length,
+    batch: onlyChat ? chatBatches[onlyChat] || [] : [],
+  };
 }
 
 async function weeklySummary(env, onlyChat) {
@@ -1107,19 +1119,22 @@ export {
   CIRCLES,
   DEFAULT_SETTINGS,
   FEEDS,
+  alertActionKeyboard,
+  circlesKeyboard,
   cleanHeadline,
   extractAmount,
   extractSchemeName,
   formatAlertCard,
-  formatCircleAlerts,
-  formatCirclesMenu,
+  formatCircleAlertsText,
   formatLatestList,
   formatSavedList,
-  formatSettingsView,
+  formatSettingsText,
   isKnownScheme,
   mainKeyboard,
   matchAction,
+  matchCircleByText,
   normalizeUrl,
   placeOf,
   scoreHeadline,
+  settingsKeyboard,
 };
