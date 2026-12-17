@@ -132,7 +132,7 @@ const MONEY_RE = /(?:₹\s*\d|rs\.?\s*\d|inr\s*\d|\d[\d,]*\s*(?:रुपये|
 const SCHEME_WORD_RE = /\b(yojana|yojna|scheme|nidhi|samman|bharosa|abhiyan)\b|योजना|निधि|सम्मान|अभियान/i;
 const AUDIENCE_RE = /\b(women|mahila|widow|girl|daughter|farmer|kisan|krishak|student|youth|elderly|senior citizen|divyang|disabled|unemployed)\b|महिला|किसान|छात्र|छात्रा|बुजुर्ग|विधवा|दिव्यांग|बेरोजगार/i;
 
-const NOISE_RE = /\b(rally|rallies|slams?|hits?\s+out|attacks?|accuses?|alleges?|allegations?|scam|protest|dharna|boycott|walkout|row over|war of words|slugfest|trade charges|bjp vs|congress vs|aap vs|tmc vs|election campaign|poll promise|poll plank|manifesto|vote bank|freebie|revdi|mutual fund|stock market|share price|sensex|nifty|ipo|crypto|loan waiver|credit card|insurance premium|toll tax|petrol|diesel|ipl|cricket|box office|trailer|cyber fraud|fake message|how to check|status check|e-?kyc update|last date)\b|रैली|जनसभा|हमला|निशाना साधा|पलटवार|घोटाला|आरोप|प्रदर्शन|धरना|चुनावी वादा|घोषणापत्र|सियासी|वोट बैंक|मुफ्तखोरी|रेवड़ी|कैसे चेक करें|अंतिम तिथि/i;
+const NOISE_RE = /\b(rally|rallies|slams?|hits?\s+out|attacks?|accuses?|alleges?|allegations?|scam|protest|dharna|boycott|walkout|row over|war of words|slugfest|trade charges|bjp vs|congress vs|aap vs|tmc vs|election campaign|poll promise|poll plank|manifesto|vote bank|freebie|revdi|mutual fund|stock market|share price|sensex|nifty|ipo|crypto|loan waiver|credit card|insurance premium|toll tax|petrol|diesel|ipl|cricket|box office|trailer|cyber fraud|fake message|how to check|status check|savings? scheme|savings account|fixed deposit|\bfd\b|recurring deposit|post office|pnb|sbi|hdfc|icici|bank of baroda|e-?kyc update|last date)\b|रैली|जनसभा|हमला|निशाना साधा|पलटवार|घोटाला|आरोप|प्रदर्शन|धरना|चुनावी वादा|घोषणापत्र|सियासी|वोट बैंक|मुफ्तखोरी|रेवड़ी|कैसे चेक करें|अंतिम तिथि|सेविंग|बचत योजना|एफडी|पोस्ट ऑफिस|बैंक ने|पीएनबी|एसबीआई/i;
 
 const OLD_INSTALMENT_RE = /\b\d+(?:st|nd|rd|th)\s+instal?ment\b|\b\d+(?:वीं|वी)\s+किस्त\b/i;
 
@@ -271,6 +271,9 @@ function extractSchemeName(title, place) {
     let candidate = (m[1] || m[2] || "").trim();
     candidate = candidate.replace(LEADING_VERB_RE, "").replace(LEADING_HI_RE, "").trim();
     candidate = candidate.replace(/^[^\w\u0900-\u097F]+/, "").trim();
+    // Reject Hindi fragments that are not a real name ("लिए शुरू की नई योजना")
+    const vague = /^(लिए|के|की|का|ने|से|में|को|और|शुरू|नई|नया|एक)\s/.test(candidate) || /^(?:[\u0900-\u097F]+\s+){0,3}नई\s+योजना$/.test(candidate);
+    if (vague) return `New DBT scheme · ${place.state}`;
     if (candidate.length >= 5) return candidate.slice(0, 70);
   }
   const fallback = String(title || "").split(/[:|,–-]/)[0].trim();
