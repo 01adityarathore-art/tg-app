@@ -1,91 +1,687 @@
-// Cloudflare Worker: Telegram bot for the India DBT dashboard (free version, no AI).
-// Daily 9 AM IST: scans Google News (English + Hindi) and PIB for new DBT cash schemes,
-// sends one message per new scheme with short links and Add / Ignore buttons.
+// Cloudflare Worker: Telegram bot for the India DBT Cash Transfer Intelligence dashboard (free, no paid APIs).
+// Scans Bing News RSS (English + Hindi) and PIB RSS for new Indian DBT cash schemes,
+// scores relevance, drops political/rally noise, dedupes across sources, tags state & Airtel circle,
+// and delivers rich alert cards with Add / Ignore / Read inline actions + persistent menu keyboard.
 // Secrets: BOT_TOKEN, WEBHOOK_SECRET. Vars: APP_URL, ALLOWED_IDS.
-import KNOWN from "./known-schemes.json";
+import KNOWN from "./known-schemes.json" with { type: "json" };
 
 const FEEDS = [
-  ...["launches yojana women monthly", '"new scheme" farmers cash', "DBT scheme launched beneficiaries",
-      "new pension scheme launched state", "scholarship scheme launched students DBT", 'yojana "financial assistance" CM announces']
-    .map((q) => `https://news.google.com/rss/search?q=${encodeURIComponent(q + " when:2d")}&hl=en-IN&gl=IN&ceid=IN:en`),
-  ...["नई योजना शुरू महिलाओं", "योजना लॉन्च किसानों खाते में", "नई पेंशन योजना शुरू", "योजना आवेदन शुरू हर महीने"]
-    .map((q) => `https://news.google.com/rss/search?q=${encodeURIComponent(q + " when:2d")}&hl=hi&gl=IN&ceid=IN:hi`),
+  ...[
+    "launches yojana women monthly DBT",
+    '"new scheme" farmers cash transfer',
+    "DBT scheme launched beneficiaries India",
+    "new pension scheme launched state cabinet",
+    "scholarship scheme launched students DBT",
+    'yojana "financial assistance" CM announces',
+  ].map((q) => `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&qft=interval%3d%227%22&setlang=en-in&cc=IN`),
+  ...[
+    "नई योजना शुरू महिलाओं खाते में",
+    "नई योजना लॉन्च किसानों डीबीटी",
+    "नई पेंशन योजना शुरू राज्य",
+    "छात्रवृत्ति योजना शुरू खाते में रुपये",
+  ].map((q) => `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&qft=interval%3d%227%22&setlang=hi-in&cc=IN`),
   "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3",
-  // Bing News: backup when Google News blocks Cloudflare
-  ...["launches yojana women monthly", "new scheme farmers cash transfer", "DBT scheme launched", "new pension scheme launched",
-      "scholarship scheme launched DBT", "नई योजना शुरू", "योजना लॉन्च खाते में"]
-    .map((q) => `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&qft=interval%3d%227%22&setlang=en-in&cc=IN`),
 ];
 
-const GENERIC = new Set("mukhyamantri mukh mantri chief minister yojana yojna scheme schemes nidhi samman pension pensions social security welfare formerly state central bharosa assistance kisan krishak mahila women annual monthly".split(" "));
-const words = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length >= 4 && !GENERIC.has(w));
-// For each known name: one key from the main name and one from each bracketed alias (first distinctive word each).
-const keysOf = (names) => names.flatMap((n) => [n.split("(")[0], ...(n.match(/\(([^)]*)\)/g) || []).filter((a) => !/^\([A-Z]{2,3}-/.test(a))]
-  .map((part) => words(part).slice(0, 1)).filter((k) => k.length));
-const matches = (keys, text) => { const t = " " + text.toLowerCase().replace(/[^a-z0-9 ]/g, " ") + " "; return keys.some((k) => k.every((w) => t.includes(w))); };
+// Words too generic to uniquely identify a scheme on their own.
+const GENERIC = new Set((
+  "mukhyamantri mukh mantri chief minister yojana yojna scheme schemes nidhi samman pension pensions " +
+  "social security welfare formerly state central bharosa assistance kisan krishak mahila women annual monthly " +
+  "national economic college marriage integrated post matric pre matric financial delhi old age destitute " +
+  "widow disability others housing scholarship scholarships grain cash instead girls students farmers aid " +
+  "fund gram rural urban families heads empowerment through shgs programme news india unclear"
+).split(" "));
 
-// Hindi spellings of schemes already on the dashboard
-const HINDI_KNOWN = /कमल|लाडली|लाड़ली|लाडकी|लाडो|महतारी|मैया|सुभद्रा|गृह ?लक्ष्मी|लक्ष्मीर|अन्नपूर्णा|किसान सम्मान|मावां|बैणी|ओरुनोदोई|सुखी परिवार|प्यारी बहना|आसरा|अन्नदाता|रायथु|रयथु/;
-const SCHEME_HINT = /yojana|scheme|dbt|instal|₹|rs\.?\s?\d|crore|lakh|pension|scholarship|financial assistance|योजना|पेंशन|किस्त|रुपये|₹/i;
-const NEW_HINT = /launch|\bnew\b|announc|introduc|unveil|roll(s|ed)? out|begins|start|नई|शुरू|लॉन्च|घोषणा|शुभारंभ/i;
-const NAME_RE = /((?:[A-Z][\w'’-]*\s+){1,5}(?:Yojana|Yojna|Scheme|Abhiyan|Nidhi))|([ऀ-ॿ]+(?:\s+[ऀ-ॿ]+){0,4}\s+योजना)/;
+// Words too common in headlines to drive cross-source deduplication.
+const DEDUPE_STOP = new Set([
+  ...GENERIC,
+  "launch", "launches", "launched", "new", "announces", "announced", "unveils", "unveiled",
+  "introduces", "introduced", "approves", "approved", "starts", "begins", "govt", "government",
+  "cabinet", "crore", "lakh", "rupees", "beneficiaries", "eligible", "under", "with", "from",
+  "into", "bank", "account", "accounts", "direct", "benefit", "transfer", "india", "indian",
+  "योजना", "नई", "नया", "शुरू", "लॉन्च", "घोषणा", "शुभारंभ", "सरकार", "राज्य", "खाते", "रुपये", "करोड़", "लाख", "महिला", "किसान",
+]);
 
-// State -> Airtel circle
+const DEFAULT_SETTINGS = {
+  alertsEnabled: true,
+  alertHour: 9, // 8, 9, or 10 AM IST
+  muteUnclear: false,
+};
+
+const CIRCLES = [
+  { id: "ap", label: "AP" },
+  { id: "as", label: "Assam" },
+  { id: "bh", label: "Bihar & Jharkhand" },
+  { id: "dl", label: "Delhi" },
+  { id: "gj", label: "Gujarat" },
+  { id: "hr", label: "Haryana" },
+  { id: "hp", label: "HP" },
+  { id: "jk", label: "J&K" },
+  { id: "ka", label: "Karnataka" },
+  { id: "kl", label: "Kerala" },
+  { id: "ko", label: "Kolkata" },
+  { id: "mp", label: "MP & CG" },
+  { id: "mh", label: "Maharashtra & Goa" },
+  { id: "mu", label: "Mumbai" },
+  { id: "ne", label: "North East" },
+  { id: "od", label: "Odisha" },
+  { id: "pb", label: "Punjab" },
+  { id: "rj", label: "Rajasthan" },
+  { id: "tn", label: "Tamil Nadu" },
+  { id: "up", label: "UP East / UP West" },
+  { id: "wb", label: "West Bengal" },
+  { id: "all", label: "All circles" },
+];
+const CIRCLE_BY_ID = Object.fromEntries(CIRCLES.map((c) => [c.id, c]));
+
+// State / UT regex -> [stateName, circleId, circleLabel]
 const STATES = [
-  [/andhra|आंध्र/i, "Andhra Pradesh", "AP"], [/telangana|तेलंगाना/i, "Telangana", "AP"], [/assam|असम/i, "Assam", "Assam"],
-  [/bihar|बिहार/i, "Bihar", "Bihar & Jharkhand"], [/jharkhand|झारखंड/i, "Jharkhand", "Bihar & Jharkhand"],
-  [/delhi|दिल्ली/i, "Delhi", "Delhi"], [/gujarat|गुजरात/i, "Gujarat", "Gujarat"], [/haryana|हरियाणा/i, "Haryana", "Haryana"],
-  [/himachal|हिमाचल|sukhu/i, "Himachal Pradesh", "HP"], [/kashmir|कश्मीर/i, "J&K", "J&K"], [/karnataka|कर्नाटक/i, "Karnataka", "Karnataka"],
-  [/kerala|केरल/i, "Kerala", "Kerala"], [/kolkata|कोलकाता/i, "Kolkata", "Kolkata"], [/bengal|बंगाल|mamata/i, "West Bengal", "West Bengal"],
-  [/madhya pradesh|\bMP\b|मध्य प्रदेश|ladli|mohan yadav/i, "Madhya Pradesh", "MP & CG"], [/chhattisgarh|छत्तीसगढ़/i, "Chhattisgarh", "MP & CG"],
-  [/mumbai|मुंबई/i, "Mumbai", "Mumbai"], [/maharashtra|महाराष्ट्र/i, "Maharashtra", "Maharashtra & Goa"], [/\bgoa\b|गोवा/i, "Goa", "Maharashtra & Goa"],
-  [/odisha|ओडिशा/i, "Odisha", "Odisha"], [/punjab|पंजाब|\bmann\b/i, "Punjab", "Punjab"], [/rajasthan|राजस्थान/i, "Rajasthan", "Rajasthan"],
-  [/tamil|तमिल/i, "Tamil Nadu", "Tamil Nadu"], [/uttarakhand|उत्तराखंड/i, "Uttarakhand", "UP West"],
-  [/uttar pradesh|\bUP\b|यूपी|उत्तर प्रदेश|yogi|योगी/i, "Uttar Pradesh", "UP East / UP West"],
-  [/sikkim|manipur|mizoram|meghalaya|tripura|nagaland|arunachal/i, "North East", "North East"],
+  [/andhra|आंध्र/i, "Andhra Pradesh", "ap", "AP"],
+  [/telangana|तेलंगाना/i, "Telangana", "ap", "AP"],
+  [/assam|असम/i, "Assam", "as", "Assam"],
+  [/bihar|बिहार/i, "Bihar", "bh", "Bihar & Jharkhand"],
+  [/jharkhand|झारखंड/i, "Jharkhand", "bh", "Bihar & Jharkhand"],
+  [/delhi|दिल्ली/i, "Delhi", "dl", "Delhi"],
+  [/gujarat|गुजरात|dadra|daman|diu/i, "Gujarat", "gj", "Gujarat"],
+  [/haryana|हरियाणा/i, "Haryana", "hr", "Haryana"],
+  [/himachal|हिमाचल|sukhu/i, "Himachal Pradesh", "hp", "HP"],
+  [/ladakh|लद्दाख/i, "Ladakh", "jk", "J&K"],
+  [/kashmir|jammu|कश्मीर|जम्मू|\bJ&K\b/i, "J&K", "jk", "J&K"],
+  [/karnataka|कर्नाटक|bengaluru/i, "Karnataka", "ka", "Karnataka"],
+  [/kerala|केरल|lakshadweep/i, "Kerala", "kl", "Kerala"],
+  [/kolkata|कोलकाता/i, "Kolkata", "ko", "Kolkata"],
+  [/bengal|बंगाल|mamata|andaman/i, "West Bengal", "wb", "West Bengal"],
+  [/madhya pradesh|\bMP\b|मध्य प्रदेश|mohan yadav/i, "Madhya Pradesh", "mp", "MP & CG"],
+  [/chhattisgarh|छत्तीसगढ़/i, "Chhattisgarh", "mp", "MP & CG"],
+  [/mumbai|मुंबई/i, "Mumbai", "mu", "Mumbai"],
+  [/maharashtra|महाराष्ट्र|fadnavis/i, "Maharashtra", "mh", "Maharashtra & Goa"],
+  [/\bgoa\b|गोवा/i, "Goa", "mh", "Maharashtra & Goa"],
+  [/odisha|ओडिशा/i, "Odisha", "od", "Odisha"],
+  [/chandigarh|चंडीगढ़/i, "Chandigarh", "pb", "Punjab"],
+  [/punjab|पंजाब|\bmann\b/i, "Punjab", "pb", "Punjab"],
+  [/rajasthan|राजस्थान/i, "Rajasthan", "rj", "Rajasthan"],
+  [/puducherry|pondicherry|पुडुचेरी/i, "Puducherry", "tn", "Tamil Nadu"],
+  [/tamil|तमिल|chennai/i, "Tamil Nadu", "tn", "Tamil Nadu"],
+  [/uttarakhand|उत्तराखंड/i, "Uttarakhand", "up", "UP East / UP West"],
+  [/uttar pradesh|\bUP\b|यूपी|उत्तर प्रदेश|yogi|योगी/i, "Uttar Pradesh", "up", "UP East / UP West"],
+  [/sikkim|सिक्किम/i, "Sikkim", "ne", "North East"],
+  [/tripura|त्रिपुरा/i, "Tripura", "ne", "North East"],
+  [/manipur|मणिपुर/i, "Manipur", "ne", "North East"],
+  [/mizoram|मिजोरम/i, "Mizoram", "ne", "North East"],
+  [/meghalaya|मेघालय/i, "Meghalaya", "ne", "North East"],
+  [/nagaland|नागालैंड/i, "Nagaland", "ne", "North East"],
+  [/arunachal|अरुणाचल/i, "Arunachal Pradesh", "ne", "North East"],
 ];
-const placeOf = (t) => { for (const [re, state, circle] of STATES) if (re.test(t)) return { state, circle }; return { state: "India / unclear", circle: "All circles" }; };
 
-const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const unxml = (s) => s.replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
-const allowedIds = (env) => (env.ALLOWED_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
-const CORS = { "access-control-allow-origin": "*", "content-type": "application/json" };
+const STATE_WORDS = new Set(
+  STATES.flatMap(([, s, , c]) =>
+    `${s} ${c}`.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length >= 3)
+  )
+);
+
+// Hindi & English proper aliases of known schemes already on the dashboard.
+const HINDI_KNOWN = /कमल ?योजना|लाडली|लाड़ली|लाडकी|लाडो|महतारी|मैया ?सम्मान|सुभद्रा|गृह ?लक्ष्मी|लक्ष्मीर|अन्नपूर्णा|किसान सम्मान|पीएम[- ]?किसान|पीएम किसान|मावां ?धीयां|बैणी|ओरुनोदोई|सुखी परिवार|प्यारी बहना|आसरा|अन्नदाता|रायथु|रयथु|चेयुथा|इंदिरम्मा|नमो शेतकरी|नमो लक्ष्मी|कन्या सुमंगला|मातृ वंदना|जननी सुरक्षा|मनरेगा|उज्ज्वला|नंदा गौरा|पालनहार|युवा निधि|पुधुमाई|मगलिर|कलैगनार|सर्वजन पेंशन|निजुत मोइना|तल्लिकी|आडाबिड्डा|गृह आधार/;
+
+const KNOWN_ALIASES_RE = /\b(pm[- ]?kisan|pmmvy|matru vandana|janani suraksha|pmay[- ]?g|pahal|ujjwala|mgnrega|vb[- ]?g ram g|subhadra|ladli behna|ladli laxmi|ladki bahin|lado lakshmi|lado protsahan|mahtari vandan|maiya samman|gruha lakshmi|lakshmir bhandar|namo shetkari|namo lakshmi|namo saraswati|kanya sumangala|kanya suraksha|rythu bharosa|ntr bharosa|annadata sukhibhava|indiramma|cheyutha|orunodoi|nijut moina|pudhumai penn|kalaignar magalir|madhippumigu magalir|nanda gaura|palanhar|yuva nidhi|sthree suraksha|thalliki vandanam|aadabidda|griha aadhar|cm[- ]?kisan|krishak unna?ti|krishak bandhu|atal krishak|sarvjan pension|ignoaps|nsap|mawan dheeyan|baini[- ]?bhuli)\b/i;
+
+// Scoring & noise filters
+const STRONG_LAUNCH_RE = /\b(launch(?:es|ed)?|roll(?:s|ed)?\s+out|introduc(?:e|es|ed)|unveil(?:s|ed)?|inaugurat(?:e|es|ed)|flag(?:s|ged)?\s+off|cabinet\s+(?:nod|approves?|clears?)|approv(?:e|es|ed)\s+(?:new\s+|₹|rs\.?|scheme|yojana|pension|scholarship|cash|monthly)|announc(?:e|es|ed)\s+new)\b|शुभारंभ|लॉन्च|नई योजना|योजना शुरू|योजना की घोषणा|कैबिनेट मंजूरी|आवेदन शुरू/i;
+const SOFT_NEW_RE = /\b(new|announc(?:e|es|ed)|approv(?:e|es|ed)|clears?|sanctions?|notifies?|begins|starts?)\b|नई|नया|शुरू|घोषणा|मंजूरी/i;
+const CASH_RE = /\b(dbt|direct benefit transfer|direct cash|cash transfer|cash assistance|cash aid|cash support|cash benefit|cash grant|financial assistance|financial support|monthly assistance|monthly aid|monthly support|monthly benefit|monthly payout|allowance|stipend|honorarium|scholarship|pension|instal?ment|bank account)\b|डीबीटी|खाते में|आर्थिक सहायता|नकद|पेंशन|छात्रवृत्ति|किस्त|मानदेय|प्रोत्साहन राशि/i;
+const MONEY_RE = /(?:₹\s*\d|rs\.?\s*\d|inr\s*\d|\d[\d,]*\s*(?:रुपये|रुपए|rupees))/i;
+const SCHEME_WORD_RE = /\b(yojana|yojna|scheme|nidhi|samman|bharosa|abhiyan)\b|योजना|निधि|सम्मान|अभियान/i;
+const AUDIENCE_RE = /\b(women|mahila|widow|girl|daughter|farmer|kisan|krishak|student|youth|elderly|senior citizen|divyang|disabled|unemployed)\b|महिला|किसान|छात्र|छात्रा|बुजुर्ग|विधवा|दिव्यांग|बेरोजगार/i;
+
+const NOISE_RE = /\b(rally|rallies|slams?|hits?\s+out|attacks?|accuses?|alleges?|allegations?|scam|protest|dharna|boycott|walkout|row over|war of words|slugfest|trade charges|bjp vs|congress vs|aap vs|tmc vs|election campaign|poll promise|poll plank|manifesto|vote bank|freebie|revdi|mutual fund|stock market|share price|sensex|nifty|ipo|crypto|loan waiver|credit card|insurance premium|toll tax|petrol|diesel|ipl|cricket|box office|trailer|cyber fraud|fake message|how to check|status check|e-?kyc update|last date)\b|रैली|जनसभा|हमला|निशाना साधा|पलटवार|घोटाला|आरोप|प्रदर्शन|धरना|चुनावी वादा|घोषणापत्र|सियासी|वोट बैंक|मुफ्तखोरी|रेवड़ी|कैसे चेक करें|अंतिम तिथि/i;
+
+const OLD_INSTALMENT_RE = /\b\d+(?:st|nd|rd|th)\s+instal?ment\b|\b\d+(?:वीं|वी)\s+किस्त\b/i;
+
+const NAME_RE = /((?:[A-Z][\w'’-]*\s+){1,5}(?:Yojana|Yojna|Scheme|Abhiyan|Nidhi|Pension|Scholarship))|([ऀ-ॿ]+(?:\s+[ऀ-ॿ]+){0,5}\s+(?:योजना|निधि|पेंशन))/;
+const LEADING_VERB_RE = /^(?:(?:[A-Z][a-z]+\s+){0,2}(?:CM|PM|Govt|Government|Cabinet|Centre|Center|State|Minister|Union|India)\s+)?(?:launches?|unveils?|introduces?|approves?|announces?|clears?|starts?|begins?|rolls?\s+out|new)\s+/i;
+const LEADING_HI_RE = /^(?:[\u0900-\u097F]+\s+){0,3}?(?:में|की|का|के)\s+(?:शुरू हुई|लॉन्च हुई|नई|नया|नये)?\s*|^(?:शुरू हुई|लॉन्च हुई|नई|नया)\s+/;
+
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, OPTIONS",
+  "access-control-allow-headers": "content-type",
+  "content-type": "application/json",
+};
+
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const unxml = (s) =>
+  String(s ?? "")
+    .replace(/<!\[CDATA\[|\]\]>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .trim();
+
+const allowedIds = (env) =>
+  (env.ALLOWED_IDS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const istNowInfo = (ts = Date.now()) => {
+  const d = new Date(ts + 330 * 60 * 1000);
+  return {
+    hour: d.getUTCHours(),
+    day: d.getUTCDay(), // 1 = Monday
+    date: d.toISOString().slice(0, 10),
+  };
+};
+
+const words = (s) =>
+  String(s ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !GENERIC.has(w) && !STATE_WORDS.has(w));
+
+function buildKnownMatchers(names) {
+  const pairs = [];
+  for (const raw of names) {
+    const base = typeof raw === "string" ? raw : raw?.name || "";
+    const parts = [
+      base.split("(")[0],
+      ...(base.match(/\(([^)]*)\)/g) || []).filter((a) => !/^\([A-Z]{2,3}-/.test(a)),
+    ];
+    for (const part of parts) {
+      const w = words(part);
+      if (w.length >= 2) pairs.push(w.slice(0, 2));
+      else if (w.length === 1 && w[0].length >= 6) pairs.push(w);
+    }
+  }
+  return pairs;
+}
+
+function matchesTokenPairs(pairs, text) {
+  const tokens = new Set(
+    String(text ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+  );
+  return pairs.some((k) => k.every((w) => tokens.has(w)));
+}
+
+function normalizeUrl(link) {
+  let out = String(link || "").trim();
+  if (out.includes("bing.com/news/apiclick")) {
+    try {
+      const parsed = new URL(out);
+      out = parsed.searchParams.get("url") || parsed.searchParams.get("u") || out;
+    } catch {}
+  }
+  try {
+    const u = new URL(out);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return u.toString();
+  } catch {
+    return "";
+  }
+}
+
+function placeOf(t) {
+  for (const [re, state, circleId, circle] of STATES) {
+    if (re.test(t)) return { state, circleId, circle };
+  }
+  return { state: "India / unclear", circleId: "all", circle: "All circles" };
+}
+
+function cleanHeadline(raw) {
+  const collapsed = String(raw || "")
+    .replace(/\s+/g, " ")
+    .replace(/\s+(?:-|–|\|)\s+[^-|–]+$/, "")
+    .trim();
+  return collapsed.length > 140 ? collapsed.slice(0, 139).trimEnd() + "…" : collapsed;
+}
+
+function extractAmount(headline) {
+  const s = String(headline || "");
+  const matches = [];
+  const patterns = [
+    /(?:₹|Rs\.?|INR)\s*([\d,]+(?:\.\d+)?)\s*(crore|cr|lakh|lakhs)?(?:\s*(?:\/|per)?\s*(month|monthly|yr|year|annum|annually|one[- ]time))?/gi,
+    /([\d,]+(?:\.\d+)?)\s*(करोड़|लाख)?\s*(?:रुपये|रुपए|rupees)(?:\s*(प्रतिमाह|हर महीने|मासिक|सालाना))?/gi,
+  ];
+  for (const re of patterns) {
+    for (const m of s.matchAll(re)) {
+      const num = m[1];
+      const scale = (m[2] || "").toLowerCase();
+      const cadenceRaw = (m[3] || "").toLowerCase();
+      let cadence = "";
+      if (/month|माह|महीने|मासिक/.test(cadenceRaw)) cadence = "/month";
+      else if (/yr|year|annum|साल/.test(cadenceRaw)) cadence = "/year";
+      const isMacro = /^(crore|cr|करोड़)$/i.test(scale);
+      const scaleText = scale ? ` ${scale === "करोड़" ? "crore" : scale === "लाख" ? "lakh" : scale.toLowerCase()}` : "";
+      matches.push({ text: `₹${num}${scaleText}${cadence}`, isMacro });
+    }
+  }
+  if (!matches.length) return null;
+  // Prefer beneficiary payout figure over macro budget outlay.
+  return (matches.find((m) => !m.isMacro) || matches[0]).text;
+}
+
+function extractSchemeName(title, place) {
+  const m = String(title || "").match(NAME_RE);
+  if (m) {
+    let candidate = (m[1] || m[2] || "").trim();
+    candidate = candidate.replace(LEADING_VERB_RE, "").replace(LEADING_HI_RE, "").trim();
+    candidate = candidate.replace(/^[^\w\u0900-\u097F]+/, "").trim();
+    if (candidate.length >= 5) return candidate.slice(0, 70);
+  }
+  const fallback = String(title || "").split(/[:|,–-]/)[0].trim();
+  if (fallback.length >= 8 && fallback.length <= 65) return fallback;
+  return `New DBT scheme · ${place.state}`;
+}
+
+function scoreHeadline(title) {
+  const t = String(title || "");
+  if (NOISE_RE.test(t)) return { score: -10, ok: false, isNoise: true, reason: "noise" };
+
+  const hasStrongLaunch = STRONG_LAUNCH_RE.test(t);
+  const hasSoftNew = SOFT_NEW_RE.test(t);
+  const hasLaunch = hasStrongLaunch || hasSoftNew;
+  const hasCash = CASH_RE.test(t);
+  const hasMoney = MONEY_RE.test(t);
+  const hasScheme = SCHEME_WORD_RE.test(t);
+  const hasAudience = AUDIENCE_RE.test(t);
+
+  // Drop routine existing-instalment updates unless explicitly launching a new scheme.
+  if (OLD_INSTALMENT_RE.test(t) && !hasStrongLaunch) {
+    return { score: 0, ok: false, isNoise: true, reason: "routine-instalment" };
+  }
+
+  let score = 0;
+  if (hasStrongLaunch) score += 3;
+  else if (hasSoftNew) score += 1;
+  if (hasCash) score += 3;
+  if (hasMoney) score += 2;
+  if (hasScheme) score += 2;
+  if (hasAudience) score += 1;
+
+  const ok = score >= 5 && hasLaunch && (hasCash || (hasScheme && (hasMoney || hasAudience)));
+  return { score, ok, isNoise: false, reason: ok ? "matched" : "low-score" };
+}
+
+function storyTokens(text) {
+  return new Set(
+    String(text || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9\u0900-\u097F ]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !DEDUPE_STOP.has(w) && !STATE_WORDS.has(w))
+  );
+}
+
+function jaccard(a, b) {
+  if (!a.size || !b.size) return 0;
+  let inter = 0;
+  for (const x of a) if (b.has(x)) inter++;
+  return inter / (a.size + b.size - inter);
+}
+
+function isSameStory(a, b) {
+  const sameOrUnclearState =
+    a.state === b.state || a.state === "India / unclear" || b.state === "India / unclear";
+  if (!sameOrUnclearState) return false;
+
+  // Same explicit scheme name words
+  const nameOverlap = jaccard(a.nameTokens, b.nameTokens);
+  if (a.nameTokens.size > 0 && b.nameTokens.size > 0 && nameOverlap >= 0.5) return true;
+
+  // High headline token overlap
+  let shared = 0;
+  for (const tok of a.tokens) if (b.tokens.has(tok)) shared++;
+  if (shared >= 2 || jaccard(a.tokens, b.tokens) >= 0.35) return true;
+
+  // Same concrete state + exact rupee figure + same target audience
+  if (
+    a.state !== "India / unclear" &&
+    a.state === b.state &&
+    a.amount &&
+    a.amount === b.amount &&
+    a.audience &&
+    a.audience === b.audience
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isIgnoredItem(title, name, headlineKey, ignoredList) {
+  for (const entry of ignoredList) {
+    if (typeof entry === "string") {
+      const legacyWords = words(entry);
+      if (legacyWords.length >= 2 && matchesTokenPairs([legacyWords.slice(0, 2)], `${title} ${name}`)) return true;
+      if (legacyWords.length === 1 && legacyWords[0].length >= 6 && matchesTokenPairs([legacyWords], `${title} ${name}`)) return true;
+      continue;
+    }
+    if (entry?.headlineKey && entry.headlineKey === headlineKey) return true;
+    const entryWords = words(entry?.name || "");
+    if (entryWords.length >= 2 && matchesTokenPairs([entryWords.slice(0, 2)], `${title} ${name}`)) return true;
+    if (entryWords.length === 1 && entryWords[0].length >= 6 && matchesTokenPairs([entryWords], `${title} ${name}`)) return true;
+  }
+  return false;
+}
+
+function isKnownScheme(title, name, knownPairs, addedList, ignoredList, headlineKey) {
+  if (HINDI_KNOWN.test(title) || HINDI_KNOWN.test(name)) return true;
+  if (KNOWN_ALIASES_RE.test(title) || KNOWN_ALIASES_RE.test(name)) return true;
+  if (matchesTokenPairs(knownPairs, `${title} ${name}`)) return true;
+  const addedPairs = buildKnownMatchers(addedList);
+  if (matchesTokenPairs(addedPairs, `${title} ${name}`)) return true;
+  if (isIgnoredItem(title, name, headlineKey, ignoredList)) return true;
+  return false;
+}
+
+function mainKeyboard(appUrl) {
+  const dashBtn = appUrl
+    ? { text: "📊 Dashboard", web_app: { url: appUrl } }
+    : { text: "📊 Dashboard" };
+  return {
+    keyboard: [
+      [{ text: "🔎 Check now" }, { text: "🆕 Latest" }],
+      [{ text: "🗺️ By state" }, { text: "📌 Saved" }],
+      [dashBtn, { text: "⚙️ Settings" }],
+    ],
+    resize_keyboard: true,
+    is_persistent: true,
+    input_field_placeholder: "Tap a menu button or send /check, /recent, /help…",
+  };
+}
+
+function formatAlertCard(g) {
+  const lines = [
+    `🆕 <b>${esc(g.name)}</b>`,
+    `${esc(g.headline)}`,
+    "",
+    `📍 ${esc(g.state)}  ·  📶 Airtel: ${esc(g.circle)}`,
+  ];
+  if (g.amount) lines.push(`💰 ${esc(g.amount)}`);
+  if (g.links?.length) {
+    lines.push(`📰 ${g.links.map((l) => `<a href="${esc(l.url)}">${esc(l.src)}</a>`).join(" · ")}`);
+  }
+  return lines.join("\n");
+}
+
+function alertButtons(id, item, statusNote = null) {
+  const readUrl = item.links?.[0]?.url;
+  const row = statusNote
+    ? [{ text: statusNote, callback_data: "noop:0" }]
+    : [
+        { text: "✅ Add", callback_data: `add:${id}` },
+        { text: "❌ Ignore", callback_data: `ign:${id}` },
+      ];
+  if (readUrl) row.push({ text: "🔗 Read", url: readUrl });
+  return { inline_keyboard: [row] };
+}
+
+async function getSettings(env, chatId) {
+  const raw = await env.CHATS.get(`settings:${chatId}`);
+  if (!raw) return { ...DEFAULT_SETTINGS };
+  try {
+    const parsed = JSON.parse(raw);
+    return {
+      alertsEnabled: parsed.alertsEnabled !== false,
+      alertHour: [8, 9, 10].includes(Number(parsed.alertHour)) ? Number(parsed.alertHour) : 9,
+      muteUnclear: Boolean(parsed.muteUnclear),
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+function formatSettingsView(s) {
+  const timeLabel = `${s.alertHour}:00 AM IST`;
+  const text = [
+    "⚙️ <b>Bot Settings</b>",
+    "",
+    `• <b>Daily alerts:</b> ${s.alertsEnabled ? "🔔 ON (daily scan)" : "🔕 OFF (paused)"}`,
+    `• <b>Alert time:</b> 🕘 ${timeLabel}`,
+    `• <b>Unclear-state news:</b> ${s.muteUnclear ? "🔇 Muted (India / unclear skipped)" : "🔊 Shown"}`,
+    "",
+    "<i>Tap any button below to update your preferences:</i>",
+  ].join("\n");
+
+  const reply_markup = {
+    inline_keyboard: [
+      [{
+        text: s.alertsEnabled ? "🔔 Daily alerts: ON" : "🔕 Daily alerts: OFF",
+        callback_data: "set:toggleAlerts",
+      }],
+      [
+        { text: s.alertHour === 8 ? "✅ 8 AM" : "8 AM", callback_data: "set:hour:8" },
+        { text: s.alertHour === 9 ? "✅ 9 AM" : "9 AM", callback_data: "set:hour:9" },
+        { text: s.alertHour === 10 ? "✅ 10 AM" : "10 AM", callback_data: "set:hour:10" },
+      ],
+      [{
+        text: s.muteUnclear ? "🔇 Unclear state: MUTED" : "🔊 Unclear state: SHOWN",
+        callback_data: "set:toggleUnclear",
+      }],
+    ],
+  };
+  return { text, reply_markup };
+}
+
+function formatCirclesMenu(recentAlerts) {
+  const counts = {};
+  for (const a of recentAlerts) {
+    const cid = a.circleId || "all";
+    counts[cid] = (counts[cid] || 0) + 1;
+  }
+  const rows = [];
+  for (let i = 0; i < CIRCLES.length; i += 2) {
+    const pair = CIRCLES.slice(i, i + 2).map((c) => ({
+      text: counts[c.id] ? `${c.label} (${counts[c.id]})` : c.label,
+      callback_data: `circle:${c.id}`,
+    }));
+    rows.push(pair);
+  }
+  const text =
+    "🗺️ <b>Browse Alerts by Airtel Circle</b>\n\n" +
+    "Pick a telecom circle to see recent DBT scheme alerts detected there" +
+    (recentAlerts.length ? ` (${recentAlerts.length} recent tracked):` : ":");
+  return { text, reply_markup: { inline_keyboard: rows } };
+}
+
+function formatCircleAlerts(circleId, recentAlerts) {
+  const c = CIRCLE_BY_ID[circleId] || { id: circleId, label: circleId };
+  const matches = recentAlerts
+    .filter((a) => (a.circleId || "all") === circleId)
+    .slice(-10)
+    .reverse();
+  if (!matches.length) {
+    return {
+      text: `📶 <b>Airtel Circle: ${esc(c.label)}</b>\n\nNo recent DBT scheme alerts recorded for this circle yet.`,
+      reply_markup: {
+        inline_keyboard: [[
+          { text: "⬅️ All circles", callback_data: "circle:__menu" },
+          { text: "🔎 Check now", callback_data: "cmd:check" },
+        ]],
+      },
+    };
+  }
+  const badge = (st) => (st === "added" ? "✅" : st === "ignored" ? "❌" : "🆕");
+  const lines = matches.map((a) => {
+    const url = a.links?.[0]?.url || a.link;
+    const title = url ? `<a href="${esc(url)}">${esc(a.name)}</a>` : `<b>${esc(a.name)}</b>`;
+    const meta = [esc(a.state), a.amount ? esc(a.amount) : null, a.date].filter(Boolean).join(" · ");
+    return `${badge(a.status)} ${title}\n    ${meta}`;
+  });
+  return {
+    text: `📶 <b>Airtel Circle: ${esc(c.label)}</b> (${matches.length} recent)\n\n${lines.join("\n\n")}`,
+    reply_markup: {
+      inline_keyboard: [[{ text: "⬅️ All circles", callback_data: "circle:__menu" }]],
+    },
+  };
+}
+
+function formatLatestList(recentAlerts) {
+  const list = recentAlerts.slice(-10).reverse();
+  if (!list.length) {
+    return "🆕 <b>Latest Scheme Alerts</b>\n\nNo alerts spotted yet. Tap <b>🔎 Check now</b> to scan the news.";
+  }
+  const badge = (st) => (st === "added" ? "✅" : st === "ignored" ? "❌" : "🆕");
+  const lines = list.map((a) => {
+    const url = a.links?.[0]?.url || a.link;
+    const title = url ? `<a href="${esc(url)}">${esc(a.name)}</a>` : `<b>${esc(a.name)}</b>`;
+    const meta = [esc(a.state), `📶 ${esc(a.circle)}`, a.amount ? esc(a.amount) : null, a.date]
+      .filter(Boolean)
+      .join(" · ");
+    return `${badge(a.status)} ${title}\n    ${meta}`;
+  });
+  return `🆕 <b>Latest Scheme Alerts</b> (last ${list.length})\n\n${lines.join("\n\n")}`;
+}
+
+function formatSavedList(added) {
+  const list = added.slice(-10).reverse();
+  if (!list.length) {
+    return "📌 <b>Saved Schemes</b>\n\nYou haven't added any schemes yet. Tap <b>✅ Add</b> on an alert card to send it to your dashboard.";
+  }
+  const lines = list.map((s) => {
+    const meta = [esc(s.state), `📶 ${esc(s.circle)}`, s.amount ? esc(s.amount) : null, s.date]
+      .filter(Boolean)
+      .join(" · ");
+    return `• <a href="${esc(s.link)}">${esc(s.name)}</a>\n  ${meta}`;
+  });
+  return `📌 <b>Saved Schemes</b> (${added.length} total, latest ${list.length})\n\n${lines.join("\n\n")}`;
+}
+
+function welcomeText() {
+  return [
+    "👋 <b>Welcome to India DBT Intelligence</b>",
+    "",
+    "I monitor Indian news (Bing News English + Hindi + PIB) for newly launched <b>DBT cash schemes</b> — women, farmers, pensions, and students — and tag each alert with its state and <b>Airtel circle</b>.",
+    "",
+    "• <b>✅ Add</b> sends a scheme to your live DBT dashboard",
+    "• <b>❌ Ignore</b> mutes it so it won't alert again",
+    "• <b>🗺️ By state</b> filters recent alerts by Airtel circle",
+    "• <b>⚙️ Settings</b> controls daily timing (8 / 9 / 10 AM) &amp; filters",
+    "",
+    "Use the menu buttons below anytime 👇",
+  ].join("\n");
+}
+
+function helpText() {
+  return [
+    "ℹ️ <b>DBT Bot Commands &amp; Menu</b>",
+    "",
+    "<b>Menu buttons:</b>",
+    "• <b>🔎 Check now</b> (/check) — scan news feeds right now",
+    "• <b>🆕 Latest</b> (/latest) — last 10 alerts spotted by the bot",
+    "• <b>🗺️ By state</b> (/states) — browse alerts by Airtel circle",
+    "• <b>📌 Saved</b> (/recent) — schemes you added to dashboard",
+    "• <b>📊 Dashboard</b> — open India DBT Intelligence web app",
+    "• <b>⚙️ Settings</b> (/settings) — daily schedule &amp; state filters",
+  ].join("\n");
+}
 
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
       try {
-        await checkNews(env);
-        if (new Date().getUTCDay() === 1) await weeklySummary(env);
+        const now = istNowInfo(event?.scheduledTime || Date.now());
+        const chats = allowedIds(env);
+        const dueChats = [];
+        const settingsByChat = {};
+        for (const c of chats) {
+          const s = await getSettings(env, c);
+          settingsByChat[c] = s;
+          if (s.alertsEnabled && s.alertHour === now.hour) dueChats.push(c);
+        }
+        if (!dueChats.length) return;
+
+        await checkNews(env, { targetChats: dueChats, settingsByChat });
+
+        if (now.day === 1) {
+          for (const c of dueChats) {
+            const last = await env.CHATS.get(`weekly:last:${c}`);
+            if (last !== now.date) {
+              await weeklySummary(env, c);
+              await env.CHATS.put(`weekly:last:${c}`, now.date, { expirationTtl: 60 * 60 * 24 * 14 });
+            }
+          }
+        }
       } catch (e) {
-        for (const c of allowedIds(env)) await tg(env, "sendMessage", { chat_id: c, text: `⚠️ Today's scheme check failed: ${e.message || e}` });
+        for (const c of allowedIds(env)) {
+          await tg(env, "sendMessage", {
+            chat_id: c,
+            text: `⚠️ Today's scheme check failed: ${e.message || e}`,
+          });
+        }
       }
     })());
   },
 
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    if (req.method === "OPTIONS" && url.pathname === "/schemes.json") {
+      return new Response(null, { status: 204, headers: CORS });
+    }
     if (url.pathname === "/schemes.json") {
       return new Response((await env.CHATS.get("schemes:added")) || "[]", { headers: CORS });
     }
     if (url.pathname === "/setup" || url.pathname === "/health") {
-      if (url.searchParams.get("key") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+      if (url.searchParams.get("key") !== env.WEBHOOK_SECRET) {
+        return new Response("forbidden", { status: 403 });
+      }
       if (url.pathname === "/health") {
         const me = await (await tg(env, "getMe", {})).json();
         const wh = await (await tg(env, "getWebhookInfo", {})).json();
-        const feeds = await Promise.all(FEEDS.map(async (u) => { try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0" } }); const t = await r.text(); return [r.status, (t.match(/<item>/g) || []).length]; } catch (e) { return [String(e.message)]; } }));
-        return new Response(JSON.stringify({ feeds, token_ok: me.ok, bot: me.result?.username, pending: wh.result?.pending_update_count, last_error: wh.result?.last_error_message, webhook: wh.result?.url }), { headers: CORS });
+        const feeds = await Promise.all(
+          FEEDS.map(async (u) => {
+            try {
+              const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0" } });
+              const t = await r.text();
+              return [r.status, (t.match(/<item>/g) || []).length];
+            } catch (e) {
+              return [String(e.message)];
+            }
+          })
+        );
+        return new Response(
+          JSON.stringify({
+            feeds,
+            token_ok: me.ok,
+            bot: me.result?.username,
+            pending: wh.result?.pending_update_count,
+            last_error: wh.result?.last_error_message,
+            webhook: wh.result?.url,
+          }),
+          { headers: CORS }
+        );
       }
-      const r = await tg(env, "setWebhook", { url: `${url.origin}/webhook`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query"] });
-      await tg(env, "setChatMenuButton", { menu_button: { type: "web_app", text: "Open app", web_app: { url: env.APP_URL } } });
-      await tg(env, "setMyCommands", { commands: [
-        { command: "check", description: "Check for new schemes now" },
-        { command: "recent", description: "Schemes you added recently" },
-        { command: "help", description: "What this bot does" }] });
+      const r = await tg(env, "setWebhook", {
+        url: `${url.origin}/webhook`,
+        secret_token: env.WEBHOOK_SECRET,
+        allowed_updates: ["message", "callback_query"],
+      });
+      if (env.APP_URL) {
+        await tg(env, "setChatMenuButton", {
+          menu_button: { type: "web_app", text: "Open app", web_app: { url: env.APP_URL } },
+        });
+      }
+      await tg(env, "setMyCommands", {
+        commands: [
+          { command: "start", description: "Open menu & quick guide" },
+          { command: "check", description: "Check news for new schemes now" },
+          { command: "latest", description: "Latest scheme alerts spotted" },
+          { command: "states", description: "Browse alerts by Airtel circle" },
+          { command: "recent", description: "Schemes saved to dashboard" },
+          { command: "settings", description: "Daily alert schedule & filters" },
+          { command: "help", description: "Commands & how this bot works" },
+        ],
+      });
       return new Response(await r.text());
     }
     if (url.pathname !== "/webhook" || req.method !== "POST") return new Response("ok");
-    if (req.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+    if (req.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) {
+      return new Response("forbidden", { status: 403 });
+    }
     const update = await req.json();
     if (update.callback_query) ctx.waitUntil(onButton(update.callback_query, env));
     else if (update.message) ctx.waitUntil(onMessage(update.message, env));
@@ -95,111 +691,432 @@ export default {
 
 async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
   });
   const j = await r.clone().json().catch(() => ({}));
   console.log(`tg ${method} ${j.ok ? "ok" : "FAILED " + (j.description || r.status)}`);
   return r;
 }
 
+function matchAction(rawText) {
+  const t = String(rawText || "").trim();
+  const cmd = t.split(/[\s@]/)[0].toLowerCase();
+  const low = t.toLowerCase();
+
+  if (cmd === "/start") return "start";
+  if (cmd === "/help") return "help";
+  if (cmd === "/check" || /check\s*now/.test(low)) return "check";
+  if (cmd === "/latest" || /\blatest\b/.test(low)) return "latest";
+  if (cmd === "/states" || cmd === "/circles" || /by\s*state/.test(low)) return "states";
+  if (cmd === "/recent" || cmd === "/saved" || /\bsaved\b/.test(low)) return "saved";
+  if (cmd === "/settings" || /\bsettings\b/.test(low)) return "settings";
+  if (/dashboard/.test(low)) return "dashboard";
+  return "unknown";
+}
+
 async function onMessage(msg, env) {
   const chat_id = msg.chat.id;
-  const send = (text, extra = {}) => tg(env, "sendMessage", { chat_id, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
-  if (!allowedIds(env).includes(String(msg.from.id))) return send(`Sorry, this bot is private. Your Telegram id is ${msg.from.id}.`);
-  const cmd = (msg.text || "").split(/[\s@]/)[0];
+  const send = (text, extra = {}) =>
+    tg(env, "sendMessage", {
+      chat_id,
+      text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      ...extra,
+    });
 
-  if (cmd === "/check") {
-    await send("🔎 Checking the news for new schemes…");
-    const n = await checkNews(env, chat_id);
-    return send(n === 0 ? "✅ Nothing new since the last check." : `✅ Done: ${n} new scheme${n > 1 ? "s" : ""} above.`);
+  if (!allowedIds(env).includes(String(msg.from?.id))) {
+    return send(`Sorry, this bot is private. Your Telegram id is ${msg.from?.id}.`);
   }
-  if (cmd === "/recent") {
-    const added = JSON.parse((await env.CHATS.get("schemes:added")) || "[]").slice(-10).reverse();
-    if (!added.length) return send("You haven't added any schemes yet. Tap ✅ Add on an alert to add one.");
-    return send("<b>Recently added schemes</b>\n\n" + added.map((s) => `• <a href="${esc(s.link)}">${esc(s.name)}</a> · ${esc(s.state)} · ${s.date}`).join("\n"));
+
+  if (msg.web_app_data?.data) {
+    return send(`📥 Received from Mini App:\n<code>${esc(msg.web_app_data.data)}</code>`, {
+      reply_markup: mainKeyboard(env.APP_URL),
+    });
   }
-  return send(
-    "<b>DBT scheme alerts</b>\n\nEvery morning at 9 AM I send one message for each new cash scheme in the news (English + Hindi + PIB), with its state and Airtel circle.\n\n✅ Add puts it on the dashboard · ❌ Ignore hides it\n\n/check – check right now\n/recent – schemes you added\nOpen app – the dashboard",
-    { reply_markup: { keyboard: [[{ text: "Open app", web_app: { url: env.APP_URL } }]], resize_keyboard: true } });
+
+  const action = matchAction(msg.text);
+  if (action === "start") {
+    return send(welcomeText(), { reply_markup: mainKeyboard(env.APP_URL) });
+  }
+  if (action === "help") {
+    return send(helpText(), { reply_markup: mainKeyboard(env.APP_URL) });
+  }
+  if (action === "check") {
+    await send("🔎 Checking Bing News (EN + HI) &amp; PIB for new DBT schemes…");
+    const settings = await getSettings(env, chat_id);
+    const { sent, muted } = await checkNews(env, {
+      onlyChat: chat_id,
+      settingsByChat: { [chat_id]: settings },
+    });
+    if (sent === 0) {
+      const note = muted ? ` (${muted} unclear-state item${muted > 1 ? "s" : ""} muted per ⚙️ Settings.)` : "";
+      return send(`✅ Nothing new since the last check.${note}`);
+    }
+    const mutedNote = muted ? ` · ${muted} unclear-state muted` : "";
+    return send(`✅ Done: <b>${sent}</b> new scheme${sent > 1 ? "s" : ""} sent above${mutedNote}.`);
+  }
+  if (action === "latest") {
+    const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
+    return send(formatLatestList(recent));
+  }
+  if (action === "states") {
+    const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
+    const { text, reply_markup } = formatCirclesMenu(recent);
+    return send(text, { reply_markup });
+  }
+  if (action === "saved") {
+    const added = JSON.parse((await env.CHATS.get("schemes:added")) || "[]");
+    return send(formatSavedList(added));
+  }
+  if (action === "settings") {
+    const s = await getSettings(env, chat_id);
+    const { text, reply_markup } = formatSettingsView(s);
+    return send(text, { reply_markup });
+  }
+  if (action === "dashboard") {
+    return send(
+      env.APP_URL
+        ? `📊 Open the live DBT dashboard here: <a href="${esc(env.APP_URL)}">India DBT Intelligence</a>`
+        : "📊 Dashboard URL is not configured yet.",
+      { reply_markup: mainKeyboard(env.APP_URL) }
+    );
+  }
+  return send(helpText(), { reply_markup: mainKeyboard(env.APP_URL) });
 }
 
 async function onButton(cb, env) {
-  const [action, id] = (cb.data || "").split(":");
+  const data = String(cb.data || "");
+  if (!allowedIds(env).includes(String(cb.from?.id))) {
+    return tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Private bot." });
+  }
+
+  const chat_id = cb.message?.chat?.id;
+  const message_id = cb.message?.message_id;
+
+  if (data.startsWith("noop:")) {
+    return tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
+  }
+
+  if (data === "cmd:check") {
+    await tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "🔎 Scanning news…" });
+    const settings = await getSettings(env, chat_id);
+    const { sent } = await checkNews(env, {
+      onlyChat: chat_id,
+      settingsByChat: { [chat_id]: settings },
+    });
+    return tg(env, "sendMessage", {
+      chat_id,
+      text: sent === 0 ? "✅ Nothing new since the last check." : `✅ Done: <b>${sent}</b> new scheme${sent > 1 ? "s" : ""} above.`,
+      parse_mode: "HTML",
+    });
+  }
+
+  if (data.startsWith("circle:")) {
+    const circleId = data.slice("circle:".length);
+    const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
+    const view = circleId === "__menu" ? formatCirclesMenu(recent) : formatCircleAlerts(circleId, recent);
+    await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
+    return tg(env, "editMessageText", {
+      chat_id,
+      message_id,
+      text: view.text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      reply_markup: view.reply_markup,
+    });
+  }
+
+  if (data.startsWith("set:")) {
+    const current = await getSettings(env, chat_id);
+    let toast = "Settings updated";
+    if (data === "set:toggleAlerts") {
+      current.alertsEnabled = !current.alertsEnabled;
+      toast = current.alertsEnabled ? "🔔 Daily alerts turned ON" : "🔕 Daily alerts turned OFF";
+    } else if (data.startsWith("set:hour:")) {
+      const hr = Number(data.split(":")[2]);
+      if ([8, 9, 10].includes(hr)) {
+        current.alertHour = hr;
+        toast = `🕘 Alert time set to ${hr}:00 AM IST`;
+      }
+    } else if (data === "set:toggleUnclear") {
+      current.muteUnclear = !current.muteUnclear;
+      toast = current.muteUnclear ? "🔇 Unclear-state news muted" : "🔊 Unclear-state news shown";
+    }
+    await env.CHATS.put(`settings:${chat_id}`, JSON.stringify(current));
+    const view = formatSettingsView(current);
+    await tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: toast });
+    return tg(env, "editMessageText", {
+      chat_id,
+      message_id,
+      text: view.text,
+      parse_mode: "HTML",
+      reply_markup: view.reply_markup,
+    });
+  }
+
+  const [action, id] = data.split(":");
+  if (action !== "add" && action !== "ign") {
+    return tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "Unknown action." });
+  }
+
   const item = JSON.parse((await env.CHATS.get(`pending:${id}`)) || "null");
-  if (!allowedIds(env).includes(String(cb.from.id)) || !item) {
+  if (!item) {
     return tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "This alert has expired." });
   }
+
   let note;
+  const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
+  const idx = recent.findIndex((a) => a.id === id);
+
   if (action === "add") {
     const added = JSON.parse((await env.CHATS.get("schemes:added")) || "[]");
-    if (!added.some((s) => s.id === id)) added.push({ id, name: item.name, state: item.state, circle: item.circle, link: item.links[0].url, headline: item.headline, date: new Date().toISOString().slice(0, 10) });
+    if (!added.some((s) => s.id === id)) {
+      added.push({
+        id,
+        name: item.name,
+        state: item.state,
+        circle: item.circle,
+        link: item.links?.[0]?.url || "",
+        headline: item.headline,
+        amount: item.amount || null,
+        date: istNowInfo().date,
+      });
+    }
     await env.CHATS.put("schemes:added", JSON.stringify(added));
+    if (idx !== -1) recent[idx].status = "added";
     note = "✅ Added to dashboard";
   } else {
     const ignored = JSON.parse((await env.CHATS.get("schemes:ignored")) || "[]");
-    ignored.push(item.name);
+    ignored.push({
+      name: item.name,
+      headlineKey: item.headlineKey || "",
+    });
     await env.CHATS.put("schemes:ignored", JSON.stringify(ignored.slice(-500)));
-    note = "❌ Ignored – won't alert about this again";
+    if (idx !== -1) recent[idx].status = "ignored";
+    note = "❌ Ignored";
   }
+
+  if (idx !== -1) await env.CHATS.put("alerts:recent", JSON.stringify(recent.slice(-100)));
   await env.CHATS.delete(`pending:${id}`);
   await tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: note });
-  return tg(env, "editMessageReplyMarkup", { chat_id: cb.message.chat.id, message_id: cb.message.message_id,
-    reply_markup: { inline_keyboard: [[{ text: note, callback_data: "noop:0" }]] } });
+  return tg(env, "editMessageReplyMarkup", {
+    chat_id,
+    message_id,
+    reply_markup: alertButtons(id, item, note),
+  });
 }
 
-async function checkNews(env, onlyChat) {
-  const chats = onlyChat ? [onlyChat] : allowedIds(env);
+async function checkNews(env, opts = {}) {
+  const onlyChat = typeof opts === "string" || typeof opts === "number" ? opts : opts.onlyChat;
+  const chats = opts.targetChats || (onlyChat ? [onlyChat] : allowedIds(env));
+  const settingsByChat = opts.settingsByChat || {};
+  for (const c of chats) {
+    if (!settingsByChat[c]) settingsByChat[c] = await getSettings(env, c);
+  }
+
   const seen = new Set(JSON.parse((await env.CHATS.get("news:seen")) || "[]"));
-  const added = JSON.parse((await env.CHATS.get("schemes:added")) || "[]").map((s) => s.name);
+  const added = JSON.parse((await env.CHATS.get("schemes:added")) || "[]");
   const ignored = JSON.parse((await env.CHATS.get("schemes:ignored")) || "[]");
-  const skipKeys = keysOf([...KNOWN, ...added, ...ignored]);
-  const groups = new Map();
+  const recent = JSON.parse((await env.CHATS.get("alerts:recent")) || "[]");
+  const knownPairs = buildKnownMatchers(KNOWN);
 
-  const results = await Promise.allSettled(FEEDS.map((u) => fetch(u, { headers: { "user-agent": "Mozilla/5.0" } }).then((r) => r.text())));
-  if (results.every((r) => r.status === "rejected")) throw new Error("could not reach any news source");
+  const results = await Promise.allSettled(
+    FEEDS.map((u) => fetch(u, { headers: { "user-agent": "Mozilla/5.0" } }).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.text();
+    }))
+  );
+  if (results.every((r) => r.status === "rejected")) {
+    throw new Error("could not reach any news source");
+  }
 
+  const candidates = [];
   for (const r of results) {
     if (r.status !== "fulfilled") continue;
     for (const m of r.value.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
-      const raw = unxml((m[1].match(/<title>([\s\S]*?)<\/title>/) || [])[1] || "");
-      let link = unxml((m[1].match(/<link>([\s\S]*?)<\/link>/) || [])[1] || "");
-      if (link.includes("bing.com/news/apiclick")) { try { link = new URL(link).searchParams.get("url") || link; } catch {} }
-      if (!raw || !link) continue;
-      const src = unxml((m[1].match(/<(?:source|News:Source)[^>]*>([\s\S]*?)<\/(?:source|News:Source)>/) || [])[1] || "") || (link.includes("pib.gov.in") ? "PIB" : new URL(link).hostname.replace(/^www\./, ""));
-      const title = raw.replace(/ - [^-]+$/, "");
-      const key = title.toLowerCase().replace(/[^a-z0-9ऀ-ॿ]/g, "").slice(0, 80);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      if (!SCHEME_HINT.test(title) || !NEW_HINT.test(title) || matches(skipKeys, title) || HINDI_KNOWN.test(title)) continue;
-      const nm = title.match(NAME_RE);
-      const name = (nm ? (nm[1] || nm[2]) : title.split(/[:|,–-]/)[0]).trim().slice(0, 70);
-      const place = placeOf(title);
-      // Group one story's many headlines: by scheme name when found, else by state.
-      const gkey = nm ? (words(name)[0] || name.toLowerCase()) : "state:" + place.state;
-      if (matches(skipKeys, name)) continue;
-      if (!groups.has(gkey)) groups.set(gkey, { name: nm ? name : `New scheme news · ${place.state}`, headline: title, links: [], ...place });
-      const g = groups.get(gkey);
-      if (g.links.length < 3 && !g.links.some((l) => l.src === src)) g.links.push({ src: src.slice(0, 30), url: link });
+      const rawTitle = unxml((m[1].match(/<title>([\s\S]*?)<\/title>/) || [])[1] || "");
+      const rawLink = unxml((m[1].match(/<link>([\s\S]*?)<\/link>/) || [])[1] || "");
+      const link = normalizeUrl(rawLink);
+      if (!rawTitle || !link) continue;
+
+      const rawSrc = unxml(
+        (m[1].match(/<(?:source|News:Source)[^>]*>([\s\S]*?)<\/(?:source|News:Source)>/i) || [])[1] || ""
+      );
+      const src = rawSrc || (link.includes("pib.gov.in") ? "PIB" : new URL(link).hostname.replace(/^www\./, ""));
+
+      const headline = cleanHeadline(rawTitle);
+      const headlineKey = headline.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/g, "").slice(0, 80);
+      if (!headlineKey || seen.has(headlineKey)) continue;
+      seen.add(headlineKey);
+
+      const rel = scoreHeadline(headline);
+      if (!rel.ok) continue;
+
+      const place = placeOf(headline);
+      const name = extractSchemeName(headline, place);
+      if (isKnownScheme(headline, name, knownPairs, added, ignored, headlineKey)) continue;
+
+      const amount = extractAmount(headline);
+      const audienceMatch = headline.match(AUDIENCE_RE);
+      candidates.push({
+        name,
+        headline,
+        headlineKey,
+        amount,
+        score: rel.score,
+        audience: audienceMatch ? audienceMatch[0].toLowerCase() : "",
+        tokens: storyTokens(headline),
+        nameTokens: storyTokens(name),
+        links: [{ src: src.slice(0, 30), url: link }],
+        ...place,
+      });
     }
   }
+
   await env.CHATS.put("news:seen", JSON.stringify([...seen].slice(-5000)));
 
-  const list = [...groups.values()].slice(0, 10);
-  for (const g of list) {
-    const id = crypto.randomUUID().slice(0, 8);
-    await env.CHATS.put(`pending:${id}`, JSON.stringify(g), { expirationTtl: 60 * 60 * 24 * 30 });
-    const text = `🆕 <b>${esc(g.name)}</b>\n${esc(g.headline)}\n\n📍 ${esc(g.state)}  ·  📶 Airtel: ${esc(g.circle)}\n📰 ${g.links.map((l) => `<a href="${esc(l.url)}">${esc(l.src)}</a>`).join(" · ")}`;
-    for (const c of chats) await tg(env, "sendMessage", { chat_id: c, text, parse_mode: "HTML", disable_web_page_preview: true,
-      reply_markup: { inline_keyboard: [[{ text: "✅ Add to dashboard", callback_data: `add:${id}` }, { text: "❌ Ignore", callback_data: `ign:${id}` }]] } });
+  // Dedupe & merge same story across sources, prioritizing higher-scoring / richer headlines.
+  candidates.sort((a, b) => b.score - a.score + (b.amount ? 1 : 0) - (a.amount ? 1 : 0));
+  const groups = [];
+  for (const cand of candidates) {
+    const match = groups.find((g) => isSameStory(g, cand));
+    if (match) {
+      if (!match.amount && cand.amount) match.amount = cand.amount;
+      if (match.state === "India / unclear" && cand.state !== "India / unclear") {
+        match.state = cand.state;
+        match.circleId = cand.circleId;
+        match.circle = cand.circle;
+      }
+      for (const l of cand.links) {
+        if (match.links.length < 3 && !match.links.some((x) => x.src.toLowerCase() === l.src.toLowerCase())) {
+          match.links.push(l);
+        }
+      }
+    } else {
+      // Also skip if already present in recent alerts (same story across days/sources).
+      const alreadyRecent = recent.some((r) =>
+        isSameStory(
+          {
+            state: r.state,
+            amount: r.amount,
+            audience: "",
+            tokens: storyTokens(r.headline),
+            nameTokens: storyTokens(r.name),
+          },
+          cand
+        )
+      );
+      if (!alreadyRecent) groups.push(cand);
+    }
   }
-  return list.length;
+
+  const list = groups.slice(0, 10);
+  const today = istNowInfo().date;
+  let sentCount = 0;
+  let mutedCount = 0;
+
+  for (const g of list) {
+    const deliveredChats = chats.filter((c) => {
+      const s = settingsByChat[c] || DEFAULT_SETTINGS;
+      return !(s.muteUnclear && g.state === "India / unclear");
+    });
+    if (!deliveredChats.length) {
+      mutedCount++;
+      continue;
+    }
+
+    const id = crypto.randomUUID().slice(0, 8);
+    const record = {
+      id,
+      name: g.name,
+      headline: g.headline,
+      headlineKey: g.headlineKey,
+      amount: g.amount,
+      state: g.state,
+      circleId: g.circleId,
+      circle: g.circle,
+      links: g.links,
+      date: today,
+      status: "pending",
+      score: g.score,
+    };
+    await env.CHATS.put(`pending:${id}`, JSON.stringify(record), { expirationTtl: 60 * 60 * 24 * 30 });
+    recent.push({
+      id,
+      name: g.name,
+      headline: g.headline,
+      amount: g.amount,
+      state: g.state,
+      circleId: g.circleId,
+      circle: g.circle,
+      links: g.links,
+      date: today,
+      status: "pending",
+    });
+
+    const text = formatAlertCard(record);
+    const reply_markup = alertButtons(id, record);
+    for (const c of deliveredChats) {
+      await tg(env, "sendMessage", {
+        chat_id: c,
+        text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_markup,
+      });
+    }
+    sentCount++;
+  }
+
+  if (sentCount > 0) {
+    await env.CHATS.put("alerts:recent", JSON.stringify(recent.slice(-100)));
+  }
+
+  return typeof opts === "string" || typeof opts === "number"
+    ? sentCount
+    : { sent: sentCount, muted: mutedCount, totalFound: list.length };
 }
 
-async function weeklySummary(env) {
+async function weeklySummary(env, onlyChat) {
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
   const added = JSON.parse((await env.CHATS.get("schemes:added")) || "[]").filter((s) => s.date >= weekAgo);
   const text = added.length
-    ? `📊 <b>Weekly summary</b>\n${added.length} new scheme${added.length > 1 ? "s" : ""} added this week:\n\n` + added.map((s) => `• <a href="${esc(s.link)}">${esc(s.name)}</a> · ${esc(s.circle)}`).join("\n")
+    ? `📊 <b>Weekly summary</b>\n${added.length} new scheme${added.length > 1 ? "s" : ""} added this week:\n\n` +
+      added
+        .map((s) => `• <a href="${esc(s.link)}">${esc(s.name)}</a> · ${esc(s.circle)}${s.amount ? ` · ${esc(s.amount)}` : ""}`)
+        .join("\n")
     : "📊 <b>Weekly summary</b>\nNo new schemes were added this week.";
-  for (const c of allowedIds(env)) await tg(env, "sendMessage", { chat_id: c, text, parse_mode: "HTML", disable_web_page_preview: true });
+  const targets = onlyChat ? [onlyChat] : allowedIds(env);
+  for (const c of targets) {
+    await tg(env, "sendMessage", {
+      chat_id: c,
+      text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    });
+  }
 }
+
+export {
+  CIRCLES,
+  DEFAULT_SETTINGS,
+  FEEDS,
+  cleanHeadline,
+  extractAmount,
+  extractSchemeName,
+  formatAlertCard,
+  formatCircleAlerts,
+  formatCirclesMenu,
+  formatLatestList,
+  formatSavedList,
+  formatSettingsView,
+  isKnownScheme,
+  mainKeyboard,
+  matchAction,
+  normalizeUrl,
+  placeOf,
+  scoreHeadline,
+};

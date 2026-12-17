@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@DBTPLEHBot — Makeover UI Snapshots</title>
+<style>
+  :root {
+    --page-bg: #f1f5f9;
+    --page-text: #0f172a;
+    --page-muted: #475569;
+    --tg-header: #517da2;
+    --tg-header-sub: #d7e7f5;
+    --tg-chat-bg: #dbe6d7;
+    --tg-chat-pattern: radial-gradient(circle at 20% 20%, rgba(102,138,108,0.09) 2px, transparent 2px),
+                       radial-gradient(circle at 80% 60%, rgba(102,138,108,0.08) 2px, transparent 2px);
+    --tg-out: #eeffde;
+    --tg-in: #ffffff;
+    --tg-text: #111827;
+    --tg-meta: #6b7280;
+    --tg-link: #1d6ab8;
+    --tg-inline-bg: rgba(31, 60, 88, 0.42);
+    --tg-inline-text: #ffffff;
+    --tg-inline-hover: rgba(31, 60, 88, 0.56);
+    --tg-kbd-bg: #ebeff3;
+    --tg-kbd-btn: #ffffff;
+    --tg-kbd-text: #1f2937;
+    --tg-input-bg: #ffffff;
+    --tg-border: #d1d5db;
+    --phone-frame: #111827;
+  }
+  body.dark {
+    --page-bg: #0b1120;
+    --page-text: #f8fafc;
+    --page-muted: #94a3b8;
+    --tg-header: #1c2733;
+    --tg-header-sub: #8b9eb0;
+    --tg-chat-bg: #0e1621;
+    --tg-chat-pattern: radial-gradient(circle at 25% 25%, rgba(255,255,255,0.025) 2px, transparent 2px),
+                       radial-gradient(circle at 75% 70%, rgba(255,255,255,0.025) 2px, transparent 2px);
+    --tg-out: #2b5278;
+    --tg-in: #182533;
+    --tg-text: #f1f5f9;
+    --tg-meta: #8da2b5;
+    --tg-link: #64b5f6;
+    --tg-inline-bg: rgba(41, 65, 89, 0.82);
+    --tg-inline-text: #e2e8f0;
+    --tg-inline-hover: rgba(58, 91, 124, 0.92);
+    --tg-kbd-bg: #151e27;
+    --tg-kbd-btn: #23303f;
+    --tg-kbd-text: #f1f5f9;
+    --tg-input-bg: #17212b;
+    --tg-border: #22303e;
+    --phone-frame: #1f2937;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: var(--page-bg);
+    color: var(--page-text);
+    padding: 24px 20px 48px;
+  }
+  .topbar {
+    max-width: 1440px;
+    margin: 0 auto 24px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .topbar h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+  .topbar p { margin: 4px 0 0; color: var(--page-muted); font-size: 14px; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .ctrl-btn {
+    border: 1px solid var(--tg-border);
+    background: var(--tg-in);
+    color: var(--page-text);
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .ctrl-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+
+  .grid {
+    max-width: 1440px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 26px;
+    align-items: start;
+  }
+  .screen-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: center;
+  }
+  .screen-caption {
+    width: 100%;
+    max-width: 390px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .screen-caption h2 { margin: 0; font-size: 15px; font-weight: 700; }
+  .screen-caption span { font-size: 12px; color: var(--page-muted); font-weight: 600; }
+
+  .phone {
+    width: 390px;
+    background: var(--tg-chat-bg);
+    background-image: var(--tg-chat-pattern);
+    background-size: 42px 42px;
+    border-radius: 28px;
+    border: 6px solid var(--phone-frame);
+    box-shadow: 0 20px 45px rgba(15, 23, 42, 0.22);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 700px;
+  }
+  .tg-header {
+    background: var(--tg-header);
+    color: #fff;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .tg-back { font-size: 18px; opacity: 0.9; }
+  .tg-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #0ea5e9, #1d4ed8);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 14px;
+    color: #fff;
+    flex-shrink: 0;
+  }
+  .tg-title { font-size: 15px; font-weight: 700; line-height: 1.2; }
+  .tg-sub { font-size: 12px; color: var(--tg-header-sub); }
+  .tg-badge {
+    margin-left: auto;
+    font-size: 11px;
+    background: rgba(255,255,255,0.18);
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-weight: 600;
+  }
+
+  .chat {
+    flex: 1;
+    padding: 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .date-pill {
+    align-self: center;
+    background: rgba(15, 23, 42, 0.24);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin: 2px 0;
+  }
+  .msg-row { display: flex; flex-direction: column; max-width: 92%; }
+  .msg-row.out { align-self: flex-end; align-items: flex-end; }
+  .msg-row.in { align-self: flex-start; align-items: flex-start; }
+
+  .bubble {
+    padding: 8px 11px;
+    border-radius: 14px;
+    font-size: 13.5px;
+    line-height: 1.42;
+    color: var(--tg-text);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    word-break: break-word;
+  }
+  .msg-row.out .bubble {
+    background: var(--tg-out);
+    border-bottom-right-radius: 4px;
+  }
+  .msg-row.in .bubble {
+    background: var(--tg-in);
+    border-bottom-left-radius: 4px;
+  }
+  .bubble a { color: var(--tg-link); text-decoration: none; font-weight: 500; }
+  .bubble a:hover { text-decoration: underline; }
+  .time {
+    display: inline-block;
+    float: right;
+    margin: 4px 0 0 8px;
+    font-size: 10.5px;
+    color: var(--tg-meta);
+  }
+  .clear { clear: both; }
+
+  .inline-kbd {
+    width: 100%;
+    margin-top: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .inline-row {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 4px;
+  }
+  .inline-btn {
+    background: var(--tg-inline-bg);
+    color: var(--tg-inline-text);
+    border: 0;
+    border-radius: 9px;
+    padding: 8px 6px;
+    font-size: 12.2px;
+    font-weight: 600;
+    text-align: center;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .inline-btn:hover { background: var(--tg-inline-hover); }
+
+  .composer {
+    background: var(--tg-input-bg);
+    border-top: 1px solid var(--tg-border);
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .menu-pill {
+    background: #2481cc;
+    color: #fff;
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .input-placeholder {
+    flex: 1;
+    font-size: 13px;
+    color: var(--tg-meta);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kbd-icon {
+    font-size: 16px;
+    color: var(--tg-meta);
+  }
+
+  .reply-kbd {
+    background: var(--tg-kbd-bg);
+    padding: 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid var(--tg-border);
+  }
+  .reply-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .reply-btn {
+    background: var(--tg-kbd-btn);
+    color: var(--tg-kbd-text);
+    border: 0;
+    border-radius: 9px;
+    padding: 10px 8px;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    box-shadow: 0 1px 1px rgba(0,0,0,0.08);
+    position: relative;
+  }
+  .reply-btn.webapp::after {
+    content: "↗";
+    position: absolute;
+    top: 4px;
+    right: 7px;
+    font-size: 10px;
+    color: var(--tg-meta);
+  }
+
+  body.single-mode { padding: 16px; display: flex; justify-content: center; }
+  body.single-mode .topbar { display: none; }
+  body.single-mode .grid { display: block; width: 410px; margin: 0 auto; }
+  body.single-mode .screen-wrap { display: none; width: 100%; }
+  body.single-mode .screen-wrap.visible { display: flex; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>@DBTPLEHBot — Makeover UI Snapshots</h1>
+      <p>Interactive Telegram chat mockups for Aditya's approval (branch <code>makeover</code> · pre-deploy preview)</p>
+    </div>
+    <div class="controls">
+      <button class="ctrl-btn active" id="btnLight" onclick="setTheme('light')">☀️ Light</button>
+      <button class="ctrl-btn" id="btnDark" onclick="setTheme('dark')">🌙 Dark</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- SCREEN 1: Welcome + Main Keyboard -->
+    <section class="screen-wrap" data-screen="1">
+      <div class="screen-caption"><h2>1. Welcome &amp; Persistent Main Menu</h2><span>/start</span></div>
+      <div class="phone">
+        <div class="tg-header">
+          <span class="tg-back">‹</span>
+          <div class="tg-avatar">DBT</div>
+          <div>
+            <div class="tg-title">India DBT Bot</div>
+            <div class="tg-sub">bot</div>
+          </div>
+          <span class="tg-badge">@DBTPLEHBot</span>
+        </div>
+        <div class="chat">
+          <div class="date-pill">Today</div>
+          <div class="msg-row out">
+            <div class="bubble">/start <span class="time">09:00 ✓✓</span></div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble">
+              👋 <b>Welcome to India DBT Intelligence</b><br><br>
+              I monitor Indian news (Bing News English + Hindi + PIB) for newly launched <b>DBT cash schemes</b> — women, farmers, pensions, and students — and tag each alert with its state and <b>Airtel circle</b>.<br><br>
+              • <b>✅ Add</b> sends a scheme to your live DBT dashboard<br>
+              • <b>❌ Ignore</b> mutes it so it won't alert again<br>
+              • <b>🗺️ By state</b> filters recent alerts by Airtel circle<br>
+              • <b>⚙️ Settings</b> controls daily timing (8 / 9 / 10 AM) &amp; filters<br><br>
+              Use the menu buttons below anytime 👇
+              <span class="time">09:00</span><div class="clear"></div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <span class="menu-pill">Open app</span>
+          <span class="input-placeholder">Tap a menu button or send /check…</span>
+          <span class="kbd-icon">⌨️</span>
+        </div>
+        <div class="reply-kbd">
+          <div class="reply-row">
+            <div class="reply-btn">🔎 Check now</div>
+            <div class="reply-btn">🆕 Latest</div>
+          </div>
+          <div class="reply-row">
+            <div class="reply-btn">🗺️ By state</div>
+            <div class="reply-btn">📌 Saved</div>
+          </div>
+          <div class="reply-row">
+            <div class="reply-btn webapp">📊 Dashboard</div>
+            <div class="reply-btn">⚙️ Settings</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: Alert Card -->
+    <section class="screen-wrap" data-screen="2">
+      <div class="screen-caption"><h2>2. Upgraded Alert Card</h2><span>🔎 Check now · EN + HI</span></div>
+      <div class="phone">
+        <div class="tg-header">
+          <span class="tg-back">‹</span>
+          <div class="tg-avatar">DBT</div>
+          <div>
+            <div class="tg-title">India DBT Bot</div>
+            <div class="tg-sub">bot</div>
+          </div>
+          <span class="tg-badge">Alert Card</span>
+        </div>
+        <div class="chat">
+          <div class="msg-row out">
+            <div class="bubble">🔎 Check now <span class="time">09:02 ✓✓</span></div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble">🔎 Checking Bing News (EN + HI) &amp; PIB for new DBT schemes… <span class="time">09:02</span></div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble">
+              🆕 <b>Mukhyamantri Maiya Protsahan Yojana</b><br>
+              Jharkhand CM launches ₹2,500 monthly DBT scheme for women beneficiaries<br><br>
+              📍 Jharkhand &nbsp;·&nbsp; 📶 Airtel: Bihar &amp; Jharkhand<br>
+              💰 ₹2,500/month<br>
+              📰 <a href="#ht">Hindustan Times</a> · <a href="#ie">Indian Express</a> · <a href="#pib">PIB</a>
+              <span class="time">09:02</span><div class="clear"></div>
+            </div>
+            <div class="inline-kbd">
+              <div class="inline-row">
+                <button class="inline-btn" onclick="toggleDemoCard(this, 'add')">✅ Add</button>
+                <button class="inline-btn" onclick="toggleDemoCard(this, 'ign')">❌ Ignore</button>
+                <button class="inline-btn">🔗 Read</button>
+              </div>
+            </div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble">
+              🆕 <b>मुख्यमंत्री बालिका छात्रवृत्ति योजना</b><br>
+              बिहार में नई छात्रवृत्ति योजना शुरू, छात्राओं के खाते में आएंगे 1500 रुपये प्रतिमाह<br><br>
+              📍 Bihar &nbsp;·&nbsp; 📶 Airtel: Bihar &amp; Jharkhand<br>
+              💰 ₹1500/month<br>
+              📰 <a href="#lh">Live Hindustan</a>
+              <span class="time">09:02</span><div class="clear"></div>
+            </div>
+            <div class="inline-kbd">
+              <div class="inline-row">
+                <button class="inline-btn">✅ Added to dashboard</button>
+                <button class="inline-btn">🔗 Read</button>
+              </div>
+            </div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble">✅ Done: <b>2</b> new schemes sent above. <span class="time">09:02</span></div>
+          </div>
+        </div>
+        <div class="composer">
+          <span class="menu-pill">Open app</span>
+          <span class="input-placeholder">Tap a menu button or send /check…</span>
+          <span class="kbd-icon">⌨️</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: By State (Circle Picker + Circle Alerts) -->
+    <section class="screen-wrap" data-screen="3">
+      <div class="screen-caption"><h2>3. By State (Airtel Circles)</h2><span>🗺️ By state → Drill-down</span></div>
+      <div class="phone">
+        <div class="tg-header">
+          <span class="tg-back">‹</span>
+          <div class="tg-avatar">DBT</div>
+          <div>
+            <div class="tg-title">India DBT Bot</div>
+            <div class="tg-sub">bot</div>
+          </div>
+          <span class="tg-badge">Circles</span>
+        </div>
+        <div class="chat">
+          <div class="msg-row out">
+            <div class="bubble">🗺️ By state <span class="time">09:04 ✓✓</span></div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble">
+              🗺️ <b>Browse Alerts by Airtel Circle</b><br><br>
+              Pick a telecom circle to see recent DBT scheme alerts detected there (4 recent tracked):
+              <span class="time">09:04</span><div class="clear"></div>
+            </div>
+            <div class="inline-kbd">
+              <div class="inline-row"><button class="inline-btn">AP</button><button class="inline-btn">Assam</button></div>
+              <div class="inline-row"><button class="inline-btn">Bihar &amp; Jharkhand (2)</button><button class="inline-btn">Delhi</button></div>
+              <div class="inline-row"><button class="inline-btn">Gujarat</button><button class="inline-btn">Haryana</button></div>
+              <div class="inline-row"><button class="inline-btn">HP</button><button class="inline-btn">J&amp;K</button></div>
+              <div class="inline-row"><button class="inline-btn">Karnataka (1)</button><button class="inline-btn">Kerala</button></div>
+              <div class="inline-row"><button class="inline-btn">Kolkata</button><button class="inline-btn">MP &amp; CG</button></div>
+              <div class="inline-row"><button class="inline-btn">Maharashtra &amp; Goa</button><button class="inline-btn">Mumbai</button></div>
+              <div class="inline-row"><button class="inline-btn">North East</button><button class="inline-btn">Odisha</button></div>
+              <div class="inline-row"><button class="inline-btn">Punjab</button><button class="inline-btn">Rajasthan</button></div>
+              <div class="inline-row"><button class="inline-btn">Tamil Nadu</button><button class="inline-btn">UP East / UP West</button></div>
+              <div class="inline-row"><button class="inline-btn">West Bengal</button><button class="inline-btn">All circles (1)</button></div>
+            </div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble">
+              📶 <b>Airtel Circle: Bihar &amp; Jharkhand</b> (2 recent)<br><br>
+              ✅ <a href="#ht">Mukhyamantri Maiya Protsahan Yojana</a><br>
+              &nbsp;&nbsp;&nbsp;&nbsp;Jharkhand · ₹2,500/month · 2026-12-17<br><br>
+              🆕 <a href="#lh">मुख्यमंत्री बालिका छात्रवृत्ति योजना</a><br>
+              &nbsp;&nbsp;&nbsp;&nbsp;Bihar · ₹1500/month · 2026-12-17
+              <span class="time">09:04</span><div class="clear"></div>
+            </div>
+            <div class="inline-kbd">
+              <div class="inline-row"><button class="inline-btn">⬅️ All circles</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <span class="menu-pill">Open app</span>
+          <span class="input-placeholder">Tap a menu button or send /check…</span>
+          <span class="kbd-icon">⌨️</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 4: Settings -->
+    <section class="screen-wrap" data-screen="4">
+      <div class="screen-caption"><h2>4. Settings (Stored in KV)</h2><span>⚙️ Settings</span></div>
+      <div class="phone">
+        <div class="tg-header">
+          <span class="tg-back">‹</span>
+          <div class="tg-avatar">DBT</div>
+          <div>
+            <div class="tg-title">India DBT Bot</div>
+            <div class="tg-sub">bot</div>
+          </div>
+          <span class="tg-badge">Preferences</span>
+        </div>
+        <div class="chat">
+          <div class="msg-row out">
+            <div class="bubble">⚙️ Settings <span class="time">09:05 ✓✓</span></div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble" id="settingsText">
+              ⚙️ <b>Bot Settings</b><br><br>
+              • <b>Daily alerts:</b> 🔔 ON (daily scan)<br>
+              • <b>Alert time:</b> 🕘 9:00 AM IST<br>
+              • <b>Unclear-state news:</b> 🔊 Shown<br><br>
+              <i>Tap any button below to update your preferences:</i>
+              <span class="time">09:05</span><div class="clear"></div>
+            </div>
+            <div class="inline-kbd" id="settingsKbd">
+              <div class="inline-row">
+                <button class="inline-btn" onclick="simSet('toggleAlerts')">🔔 Daily alerts: ON</button>
+              </div>
+              <div class="inline-row">
+                <button class="inline-btn" onclick="simSet('hour',8)">8 AM</button>
+                <button class="inline-btn" onclick="simSet('hour',9)">✅ 9 AM</button>
+                <button class="inline-btn" onclick="simSet('hour',10)">10 AM</button>
+              </div>
+              <div class="inline-row">
+                <button class="inline-btn" onclick="simSet('toggleUnclear')">🔊 Unclear state: SHOWN</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <span class="menu-pill">Open app</span>
+          <span class="input-placeholder">Tap a menu button or send /check…</span>
+          <span class="kbd-icon">⌨️</span>
+        </div>
+        <div class="reply-kbd">
+          <div class="reply-row">
+            <div class="reply-btn">🔎 Check now</div>
+            <div class="reply-btn">🆕 Latest</div>
+          </div>
+          <div class="reply-row">
+            <div class="reply-btn">🗺️ By state</div>
+            <div class="reply-btn">📌 Saved</div>
+          </div>
+          <div class="reply-row">
+            <div class="reply-btn webapp">📊 Dashboard</div>
+            <div class="reply-btn">⚙️ Settings</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 5: Latest & Saved Lists -->
+    <section class="screen-wrap" data-screen="5">
+      <div class="screen-caption"><h2>5. Latest Alerts &amp; Saved Schemes</h2><span>🆕 Latest · 📌 Saved</span></div>
+      <div class="phone">
+        <div class="tg-header">
+          <span class="tg-back">‹</span>
+          <div class="tg-avatar">DBT</div>
+          <div>
+            <div class="tg-title">India DBT Bot</div>
+            <div class="tg-sub">bot</div>
+          </div>
+          <span class="tg-badge">Feed History</span>
+        </div>
+        <div class="chat">
+          <div class="msg-row out">
+            <div class="bubble">🆕 Latest <span class="time">09:06 ✓✓</span></div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble">
+              🆕 <b>Latest Scheme Alerts</b> (last 4)<br><br>
+              ✅ <a href="#ht">Mukhyamantri Maiya Protsahan Yojana</a><br>
+              &nbsp;&nbsp;&nbsp;&nbsp;Jharkhand · 📶 Bihar &amp; Jharkhand · ₹2,500/month · 2026-12-17<br><br>
+              🆕 <a href="#lh">मुख्यमंत्री बालिका छात्रवृत्ति योजना</a><br>
+              &nbsp;&nbsp;&nbsp;&nbsp;Bihar · 📶 Bihar &amp; Jharkhand · ₹1500/month · 2026-12-17<br><br>
+              ❌ <a href="#dh">National Youth Stipend Scheme</a><br>
+              &nbsp;&nbsp;&nbsp;&nbsp;Karnataka · 📶 Karnataka · ₹3,000 · 2026-12-17<br><br>
+              🆕 <a href="#mint">Caregiver Sahayata Yojana</a><br>
+              &nbsp;&nbsp;&nbsp;&nbsp;India / unclear · 📶 All circles · ₹1,800/month · 2026-12-17
+              <span class="time">09:06</span><div class="clear"></div>
+            </div>
+          </div>
+          <div class="msg-row out">
+            <div class="bubble">📌 Saved <span class="time">09:07 ✓✓</span></div>
+          </div>
+          <div class="msg-row in">
+            <div class="bubble">
+              📌 <b>Saved Schemes</b> (1 total, latest 1)<br><br>
+              • <a href="#ht">Mukhyamantri Maiya Protsahan Yojana</a><br>
+              &nbsp;&nbsp;Jharkhand · 📶 Bihar &amp; Jharkhand · ₹2,500/month · 2026-12-17
+              <span class="time">09:07</span><div class="clear"></div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <span class="menu-pill">Open app</span>
+          <span class="input-placeholder">Tap a menu button or send /check…</span>
+          <span class="kbd-icon">⌨️</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+<script>
+  function setTheme(mode) {
+    document.body.classList.toggle("dark", mode === "dark");
+    document.getElementById("btnLight").classList.toggle("active", mode === "light");
+    document.getElementById("btnDark").classList.toggle("active", mode === "dark");
+  }
+
+  function toggleDemoCard(btn, type) {
+    const row = btn.parentElement;
+    row.innerHTML = `<button class="inline-btn">${type === "add" ? "✅ Added to dashboard" : "❌ Ignored"}</button><button class="inline-btn">🔗 Read</button>`;
+  }
+
+  const demoState = { alerts: true, hour: 9, muteUnclear: false };
+  function simSet(action, val) {
+    if (action === "toggleAlerts") demoState.alerts = !demoState.alerts;
+    if (action === "hour") demoState.hour = val;
+    if (action === "toggleUnclear") demoState.muteUnclear = !demoState.muteUnclear;
+    document.getElementById("settingsText").innerHTML = `
+      ⚙️ <b>Bot Settings</b><br><br>
+      • <b>Daily alerts:</b> ${demoState.alerts ? "🔔 ON (daily scan)" : "🔕 OFF (paused)"}<br>
+      • <b>Alert time:</b> 🕘 ${demoState.hour}:00 AM IST<br>
+      • <b>Unclear-state news:</b> ${demoState.muteUnclear ? "🔇 Muted (India / unclear skipped)" : "🔊 Shown"}<br><br>
+      <i>Tap any button below to update your preferences:</i>
+      <span class="time">09:05</span><div class="clear"></div>`;
+    document.getElementById("settingsKbd").innerHTML = `
+      <div class="inline-row"><button class="inline-btn" onclick="simSet('toggleAlerts')">${demoState.alerts ? "🔔 Daily alerts: ON" : "🔕 Daily alerts: OFF"}</button></div>
+      <div class="inline-row">
+        <button class="inline-btn" onclick="simSet('hour',8)">${demoState.hour === 8 ? "✅ 8 AM" : "8 AM"}</button>
+        <button class="inline-btn" onclick="simSet('hour',9)">${demoState.hour === 9 ? "✅ 9 AM" : "9 AM"}</button>
+        <button class="inline-btn" onclick="simSet('hour',10)">${demoState.hour === 10 ? "✅ 10 AM" : "10 AM"}</button>
+      </div>
+      <div class="inline-row"><button class="inline-btn" onclick="simSet('toggleUnclear')">${demoState.muteUnclear ? "🔇 Unclear state: MUTED" : "🔊 Unclear state: SHOWN"}</button></div>`;
+  }
+
+  // Optional query params for clean single-screen PNG export: ?screen=1..5&theme=dark
+  const params = new URLSearchParams(location.search);
+  if (params.get("theme") === "dark") setTheme("dark");
+  const scr = params.get("screen");
+  if (scr) {
+    document.body.classList.add("single-mode");
+    const target = document.querySelector(`.screen-wrap[data-screen="${scr}"]`);
+    if (target) target.classList.add("visible");
+  }
+</script>
+</body>
+</html>
