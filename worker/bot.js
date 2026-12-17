@@ -4,6 +4,8 @@
 // and delivers rich alert cards with Add / Ignore / Read inline actions + persistent menu keyboard.
 // Secrets: BOT_TOKEN, WEBHOOK_SECRET. Vars: APP_URL, ALLOWED_IDS.
 import KNOWN from "./known-schemes.json" with { type: "json" };
+import KNOWN_META from "./known-meta.json" with { type: "json" };
+import KNOWN_RICH from "./known-rich.json" with { type: "json" };
 
 const FEEDS = [
   ...[
@@ -122,7 +124,7 @@ const STATE_WORDS = new Set(
 // Hindi & English proper aliases of known schemes already on the dashboard.
 const HINDI_KNOWN = /कमल ?योजना|लाडली|लाड़ली|लाडकी|लाडो|महतारी|मैया ?सम्मान|सुभद्रा|गृह ?लक्ष्मी|लक्ष्मीर|अन्नपूर्णा|किसान सम्मान|पीएम[- ]?किसान|पीएम किसान|मावां ?धीयां|बैणी|ओरुनोदोई|सुखी परिवार|प्यारी बहना|आसरा|अन्नदाता|रायथु|रयथु|चेयुथा|इंदिरम्मा|नमो शेतकरी|नमो लक्ष्मी|कन्या सुमंगला|मातृ वंदना|जननी सुरक्षा|मनरेगा|उज्ज्वला|नंदा गौरा|पालनहार|युवा निधि|पुधुमाई|मगलिर|कलैगनार|सर्वजन पेंशन|निजुत मोइना|तल्लिकी|आडाबिड्डा|गृह आधार/;
 
-const KNOWN_ALIASES_RE = /\b(pm[- ]?kisan|pmmvy|matru vandana|janani suraksha|pmay[- ]?g|pahal|ujjwala|mgnrega|vb[- ]?g ram g|subhadra|ladli behna|ladli laxmi|ladki bahin|lado lakshmi|lado protsahan|mahtari vandan|maiya samman|gruha lakshmi|lakshmir bhandar|namo shetkari|namo lakshmi|namo saraswati|kanya sumangala|kanya suraksha|rythu bharosa|ntr bharosa|annadata sukhibhava|indiramma|cheyutha|orunodoi|nijut moina|pudhumai penn|kalaignar magalir|madhippumigu magalir|nanda gaura|palanhar|yuva nidhi|sthree suraksha|thalliki vandanam|aadabidda|griha aadhar|cm[- ]?kisan|krishak unna?ti|krishak bandhu|atal krishak|sarvjan pension|ignoaps|nsap|mawan dheeyan|baini[- ]?bhuli)\b/i;
+const KNOWN_ALIASES_RE = /\b(pm[- ]?kisan|pmmvy|matru vandana|janani suraksha|pmay[- ]?g|pahal|ujjwala|mgnrega|vb[- ]?g ram g|subhadra|ladli behna|ladli laxmi|ladki bahin|lado lakshmi|lado protsahan|mahtari vandan|maiya samman|gruha lakshmi|lakshmir bhandar|namo shetkari|namo lakshmi|namo saraswati|kanya sumangala|kanya suraksha|rythu bharosa|ntr bharosa|annadata sukhibhava|indiramma|cheyutha|orunodoi|nijut moina|pudhumai penn|kalaignar magalir|madhippumigu magalir|nanda gaura|palanhar|yuva nidhi|sthree suraksha|thalliki vandanam|aadabidda|griha aadhar|cm[- ]?kisan|krishak unna?ti|krishak bandhu|atal krishak|sarvjan pension|ignoaps|nsap|mawan dheeyan|baini[- ]?bhuli|cm[- ]?kamal|kamal yojana)\b/i;
 
 // Scoring & noise filters
 const STRONG_LAUNCH_RE = /\b(launch(?:es|ed)?|roll(?:s|ed)?\s+out|introduc(?:e|es|ed)|unveil(?:s|ed)?|inaugurat(?:e|es|ed)|flag(?:s|ged)?\s+off|cabinet\s+(?:nod|approves?|clears?)|approv(?:e|es|ed)\s+(?:new\s+|₹|rs\.?|scheme|yojana|pension|scholarship|cash|monthly)|announc(?:e|es|ed)\s+new)\b|शुभारंभ|लॉन्च|नई योजना|योजना शुरू|योजना की घोषणा|कैबिनेट मंजूरी|आवेदन शुरू/i;
@@ -132,7 +134,7 @@ const MONEY_RE = /(?:₹\s*\d|rs\.?\s*\d|inr\s*\d|\d[\d,]*\s*(?:रुपये|
 const SCHEME_WORD_RE = /\b(yojana|yojna|scheme|nidhi|samman|bharosa|abhiyan)\b|योजना|निधि|सम्मान|अभियान/i;
 const AUDIENCE_RE = /\b(women|mahila|widow|girl|daughter|farmer|kisan|krishak|student|youth|elderly|senior citizen|divyang|disabled|unemployed)\b|महिला|किसान|छात्र|छात्रा|बुजुर्ग|विधवा|दिव्यांग|बेरोजगार/i;
 
-const NOISE_RE = /\b(rally|rallies|slams?|hits?\s+out|attacks?|accuses?|alleges?|allegations?|scam|protest|dharna|boycott|walkout|row over|war of words|slugfest|trade charges|bjp vs|congress vs|aap vs|tmc vs|election campaign|poll promise|poll plank|manifesto|vote bank|freebie|revdi|mutual fund|stock market|share price|sensex|nifty|ipo|crypto|loan waiver|credit card|insurance premium|toll tax|petrol|diesel|ipl|cricket|box office|trailer|cyber fraud|fake message|how to check|status check|savings? scheme|savings account|fixed deposit|\bfd\b|recurring deposit|post office|pnb|sbi|hdfc|icici|bank of baroda|e-?kyc update|last date)\b|रैली|जनसभा|हमला|निशाना साधा|पलटवार|घोटाला|आरोप|प्रदर्शन|धरना|चुनावी वादा|घोषणापत्र|सियासी|वोट बैंक|मुफ्तखोरी|रेवड़ी|कैसे चेक करें|अंतिम तिथि|सेविंग|बचत योजना|एफडी|पोस्ट ऑफिस|बैंक ने|पीएनबी|एसबीआई/i;
+const NOISE_RE = /\b(rally|rallies|slams?|hits?\s+out|attacks?|accuses?|alleges?|allegations?|scam|protest|dharna|boycott|walkout|row over|war of words|slugfest|trade charges|bjp vs|congress vs|aap vs|tmc vs|election campaign|poll promise|poll plank|manifesto|vote bank|freebie|revdi|mutual fund|stock market|share price|sensex|nifty|ipo|crypto|loan waiver|credit card|insurance premium|toll tax|petrol|diesel|ipl|cricket|box office|trailer|cyber fraud|fake message|how to check|status check|savings? scheme|savings account|fixed deposit|\bfd\b|recurring deposit|post office|pnb|sbi|hdfc|icici|bank of baroda|e-?kyc update|last date|investment|investors?|projects? (?:approved|sanctioned)|infrastructure|pli)\b|रैली|जनसभा|हमला|निशाना साधा|पलटवार|घोटाला|आरोप|प्रदर्शन|धरना|चुनावी वादा|घोषणापत्र|सियासी|वोट बैंक|मुफ्तखोरी|रेवड़ी|कैसे चेक करें|अंतिम तिथि|निवेश|प्रोजेक्ट मंजूर|परियोजनाएं|सेविंग|बचत योजना|एफडी|पोस्ट ऑफिस|बैंक ने|पीएनबी|एसबीआई/i;
 
 const OLD_INSTALMENT_RE = /\b\d+(?:st|nd|rd|th)\s+instal?ment\b|\b\d+(?:वीं|वी)\s+किस्त\b/i;
 
@@ -913,26 +915,43 @@ async function onMessage(msg, env) {
 // Extra safety: our own daily cap well under the free allowance.
 // ---------------------------------------------------------------------------
 const AI_MODELS = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-120b"];
-const AI_DAILY_CALL_CAP = 16; // ~240 neurons/call => ~3,900 of the 10,000 free neurons/day
-const AI_CHUNK = 60;
+const AI_DAILY_NEURON_CAP = 5000; // free plan allows 10,000/day; we stop at half. A check uses ~450.
+const AI_CHUNK = 80;
 
 function aiSystemPrompt() {
-  const known = KNOWN.map((n) => String(n).replace(/\s*\([A-Z]{1,3}-[A-Z0-9-]+\)$/, ""));
+  const plain = KNOWN.map((n) => String(n).replace(/\s*\([A-Z]{1,3}-[A-Z0-9-]+\)$/, ""));
+  const known = [...KNOWN_RICH, ...plain.filter((p) => !KNOWN_RICH.some((r) => r.startsWith(p.slice(0, 20))))];
   return `You screen Indian news headlines for an analyst tracking government DIRECT BENEFIT TRANSFER (DBT) cash schemes (money paid into people's bank accounts: women, farmers, pensions, students, scholarships).
 For EVERY headline give a verdict:
 - "NEW": a government scheme or cash benefit that is NOT on the KNOWN list and is being launched, approved, announced, planned, or opening applications.
 - "KNOWN": about a scheme on the KNOWN list (any spelling, Hindi or English, nickname, instalment, registration guide, politics about it).
 - "NO": anything else (bank products, accident compensation, loans, infrastructure, investment, politics, ceremonies, foreign news).
-KNOWN list: ${known.join("; ")}
+If a headline does not name the scheme but describes one for the same state and audience as a KNOWN scheme (e.g. "UP CM's new scheme for women" when [UP, Women] is known), answer KNOWN.
+A plan, proposal or budget provision for a NEW cash benefit counts as NEW.
+KNOWN list (name [state, audience]): ${known.join("; ")}
 Output ONLY JSON: {"v":[{"i":0,"verdict":"NO"}, ...]} with one entry per headline. For NEW also add "name" (English), "state" (Indian state or "Central"), "amount" (e.g. "₹4,000/year" or "").`;
 }
 
-async function aiBudget(env, calls) {
-  const key = `ai:calls:${istNowInfo().date}`;
-  const used = parseInt((await env.CHATS.get(key)) || "0", 10);
-  if (used + calls > AI_DAILY_CALL_CAP) return false;
-  await env.CHATS.put(key, String(used + calls), { expirationTtl: 60 * 60 * 48 });
-  return true;
+// A vague headline ("CM's new scheme for women": no real name, amount or specific benefit) in a
+// state+audience that already has a known scheme is almost always about that known scheme.
+const STATE_CODES = { AP: "Andhra Pradesh", AS: "Assam", BR: "Bihar", CG: "Chhattisgarh", DL: "Delhi", GA: "Goa", GJ: "Gujarat", HR: "Haryana", HP: "Himachal Pradesh", JH: "Jharkhand", JK: "J&K", KA: "Karnataka", KL: "Kerala", MP: "Madhya Pradesh", MH: "Maharashtra", OD: "Odisha", OR: "Odisha", PB: "Punjab", RJ: "Rajasthan", SK: "Sikkim", TN: "Tamil Nadu", TS: "Telangana", TG: "Telangana", UP: "Uttar Pradesh", UK: "Uttarakhand", UT: "Uttarakhand", WB: "West Bengal", MN: "Manipur", ML: "Meghalaya", MZ: "Mizoram", NL: "Nagaland", TR: "Tripura", AR: "Arunachal Pradesh", PY: "Puducherry" };
+const KNOWN_STATE_AUD = new Set(KNOWN_META.filter(([c]) => c !== "ALL").map(([c, cat]) => `${STATE_CODES[c] || c}|${cat}`));
+const AUD_RULES = [["Women", /women|woman|mahila|behna|bahin|महिला|बहन|बेटी/i], ["Farmer", /farmer|kisan|किसान|अन्नदाता/i], ["Student", /student|scholar|छात्र|विद्यार्थी/i], ["Pension", /pension|elderly|senior|पेंशन|वृद्ध|बुजुर्ग/i]];
+const SPECIFIC_BENEFIT_RE = /₹|rs\.?\s?\d|\d[\d,]*\s*(?:rupees|रुपये|हजार|lakh|लाख)|incentive|scholarship|stipend|allowance|bonus|pension|छात्रवृत्ति|प्रोत्साहन|भत्ता/i;
+function isVagueKnownStory(headline, state) {
+  if (SPECIFIC_BENEFIT_RE.test(headline)) return false;
+  const nm = extractSchemeName(headline, { state });
+  if (NAME_RE.test(headline) && !nm.startsWith("New DBT scheme")) return false;
+  return AUD_RULES.some(([cat, re]) => re.test(headline) && KNOWN_STATE_AUD.has(`${state}|${cat}`));
+}
+
+const aiKey = () => `ai:neurons:${istNowInfo().date}`;
+async function aiBudgetLeft(env) {
+  return AI_DAILY_NEURON_CAP - parseFloat((await env.CHATS.get(aiKey())) || "0");
+}
+async function aiSpend(env, neurons) {
+  const used = parseFloat((await env.CHATS.get(aiKey())) || "0") + neurons;
+  await env.CHATS.put(aiKey(), String(Math.round(used)), { expirationTtl: 60 * 60 * 48 });
 }
 
 function aiText(res) {
@@ -953,9 +972,10 @@ async function aiRun(env, model, system, user, timeoutMs) {
     env.AI.run(model, input),
     new Promise((_, rej) => setTimeout(() => rej(new Error("AI timeout")), timeoutMs)),
   ]);
+  const neurons = Number(res?.usage?.neurons) || 250; // estimate if the model doesn't report it
   const txt = aiText(res);
   const json = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1));
-  return Array.isArray(json.v) ? json.v : [];
+  return { v: Array.isArray(json.v) ? json.v : [], neurons };
 }
 
 // Returns { verdicts: Map(headline -> {name,state,amount}) } or null (AI unavailable / capped).
@@ -963,26 +983,32 @@ async function aiClassify(env, headlines, { quick = false } = {}) {
   if (!env.AI || !headlines.length) return headlines.length ? null : { verdicts: new Map() };
   const chunks = [];
   for (let i = 0; i < headlines.length; i += AI_CHUNK) chunks.push(headlines.slice(i, i + AI_CHUNK));
-  if (!(await aiBudget(env, chunks.length * AI_MODELS.length))) {
-    console.log("ai: daily cap reached, using keyword rules");
+  const left = await aiBudgetLeft(env);
+  if (left < 600 * chunks.length) {
+    console.log(`ai: daily cap reached (${Math.round(AI_DAILY_NEURON_CAP - left)} used), using keyword rules`);
     return null;
   }
   const system = aiSystemPrompt();
   const verdicts = new Map();
   let okCalls = 0;
+  let spent = 0;
   for (const chunk of chunks) {
     const user = chunk.map((h, i) => `${i}. ${h}`).join("\n");
     const runs = await Promise.allSettled(AI_MODELS.map((m) => aiRun(env, m, system, user, quick ? 22000 : 90000)));
     runs.forEach((r, k) => {
       if (r.status !== "fulfilled") { console.log(`ai: ${AI_MODELS[k]} failed: ${r.reason?.message || r.reason}`); return; }
       okCalls++;
-      for (const x of r.value) {
+      spent += r.value.neurons;
+      for (const x of r.value.v) {
         if (x && x.verdict === "NEW" && Number.isInteger(x.i) && chunk[x.i] && !verdicts.has(chunk[x.i])) {
           verdicts.set(chunk[x.i], { name: x.name || "", state: x.state || "", amount: x.amount || "" });
         }
       }
     });
   }
+  // failed calls may still have been billed against the free allowance: count an estimate
+  spent += (chunks.length * AI_MODELS.length - okCalls) * 100;
+  await aiSpend(env, spent);
   if (!okCalls) return null; // every AI call failed -> keyword fallback
   console.log(`ai: ${verdicts.size} NEW of ${headlines.length} headlines (${okCalls} calls)`);
   return { verdicts };
@@ -1049,6 +1075,8 @@ async function checkNews(env, opts = {}) {
         place = placeOf(`${v.state || ""} ${headline}`);
         name = (v.name || "").trim().slice(0, 70) || extractSchemeName(headline, place);
         amount = (v.amount || "").trim() || extractAmount(headline);
+        if (NOISE_RE.test(headline)) continue;
+        if (isVagueKnownStory(headline, place.state)) { console.log(`ai: skipped vague known-story: ${headline.slice(0, 60)}`); continue; }
       } else {
         rel = scoreHeadline(headline);
         if (!rel.ok) continue;
